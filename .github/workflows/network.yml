@@ -17,4 +17,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo run --locked -p crustline-launcher-engine --example servers
+      - run: cargo run --locked -p opentrack-launcher-engine --example servers

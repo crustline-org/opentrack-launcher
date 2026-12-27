@@ -4,8 +4,8 @@
 
 use std::path::PathBuf;
 
-use crustline_launcher_engine::brand::Look;
-use crustline_launcher_engine::{
+use opentrack_launcher_engine::brand::Look;
+use opentrack_launcher_engine::{
     Code, Engine, Installed, List, Player, Problem, Series, Settings, ShownGame, Stage, Totals,
 };
 use tauri::ipc::Channel;

@@ -1,5 +1,5 @@
 [package]
-name = "crustline-launcher-engine"
+name = "opentrack-launcher-engine"
 description = "Everything a Crustline launcher does, without a window"
 version.workspace = true
 edition.workspace = true
