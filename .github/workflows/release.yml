@@ -36,4 +36,4 @@ jobs:
           (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           case "$version" in 0.*) early=--prerelease ;; *) early= ;; esac
           gh release create "v$version" release/* --target "$GITHUB_SHA" $early \
-            --title "Crustline launcher $version" --notes-file "docs/releases/$version.md"
+            --title "OpenTrack launcher $version" --notes-file "docs/releases/$version.md"

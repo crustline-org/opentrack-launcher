@@ -1,10 +1,10 @@
 //! Prints the servers that a launcher with the brand in `brand` shows.
 //!
-//! `cargo run -p crustline-launcher-engine --example servers`
+//! `cargo run -p opentrack-launcher-engine --example servers`
 
 use std::path::Path;
 
-use crustline_launcher_engine::Engine;
+use opentrack_launcher_engine::Engine;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

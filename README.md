@@ -13,7 +13,7 @@ Use it as it is, put your name and colours on it, or take only the parts you lik
 
 ## Install it
 
-Download it from the [releases](https://github.com/crustline-org/crustline-launcher/releases):
+Download it from the [releases](https://github.com/crustline-org/opentrack-launcher/releases):
 
 | System | File |
 |---|---|
@@ -63,8 +63,8 @@ On Linux there is no such service yet. There, the launcher keeps the key in a fi
 You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 and the [system libraries of Tauri](https://tauri.app/start/prerequisites/).
 
 ```sh
-git clone https://github.com/crustline-org/crustline-launcher
-cd crustline-launcher
+git clone https://github.com/crustline-org/opentrack-launcher
+cd opentrack-launcher
 npm install
 npm run build
 ```
@@ -77,7 +77,7 @@ The installer is in `target/release/bundle`. On Windows, it contains the service
 | Work on the interface in a browser, with invented servers | `npm run dev:page` |
 | Check the interface | `npm run check` and `npm test` |
 | Check the engine | `cargo test` |
-| See which servers the Hubs in `brand.json` list | `cargo run -p crustline-launcher-engine --example servers` |
+| See which servers the Hubs in `brand.json` list | `cargo run -p opentrack-launcher-engine --example servers` |
 
 ## How it is built
 

@@ -903,10 +903,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "crustline-launcher"
+name = "opentrack-launcher"
 version = "0.1.0"
 dependencies = [
- "crustline-launcher-engine",
+ "opentrack-launcher-engine",
  "open",
  "serde",
  "tauri",
@@ -916,7 +916,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "crustline-launcher-engine"
+name = "opentrack-launcher-engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",

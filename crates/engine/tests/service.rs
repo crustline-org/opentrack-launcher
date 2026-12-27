@@ -10,7 +10,7 @@ use std::time::Duration;
 use crustline_chip::keeper::{Caller, Keeper, State, Vault};
 use crustline_core::phrase::Entropy;
 use crustline_core::record::Network;
-use crustline_launcher_engine::{
+use opentrack_launcher_engine::{
     Code, Engine, PlayerState, Problem, Service, Settings, Wanted, Window,
 };
 use serde_json::json;

@@ -1,7 +1,7 @@
 {
   "$schema": "../docs/brand.schema.json",
   "name": "OpenTrack",
-  "id": "online.crustline.launcher",
+  "id": "online.opentrack.launcher",
   "tagline": {
     "en": "Find a server and play",
     "ru": "Найди сервер и играй"
