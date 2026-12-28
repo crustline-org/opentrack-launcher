@@ -61,6 +61,8 @@ pub enum Code {
     ClientToDownload,
     /// The download did not succeed or was stopped.
     DownloadFailed,
+    /// The newer version of this launcher cannot be downloaded or installed.
+    UpdateFailed,
     /// Another game is being started or is running.
     Busy,
     Other,

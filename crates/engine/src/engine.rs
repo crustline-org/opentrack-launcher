@@ -29,10 +29,10 @@ use crustline_net::system_clock;
 use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::process::Command;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::timeout;
 
-use crate::brand::{Brand, Client, Look, Start, parse_id};
+use crate::brand::{Brand, Client, Look, Start, Updates, parse_id};
 use crate::charts::{self, Charts, Series, Totals};
 use crate::downloads::{Needed, Offer, Progress, Release, Source, Store};
 use crate::game::{self, Game, Wanted as WantedGame};
@@ -624,6 +624,17 @@ impl Engine {
             settings.write(&self.settings_path())?;
         }
         Ok(file)
+    }
+
+    /// Where newer versions of this launcher are.
+    pub fn updates(&self) -> Option<&Updates> {
+        self.brand.updates.as_ref()
+    }
+
+    /// Keeps games from starting until the answer is dropped. Fails while one
+    /// runs, because it needs this launcher.
+    pub fn hold(&self) -> Result<MutexGuard<'_, ()>> {
+        Ok(self.game.try_lock().map_err(|_| Code::Busy)?)
     }
 
     /// Ends the download that runs, if there is one.

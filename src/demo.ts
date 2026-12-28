@@ -16,6 +16,7 @@
 //   ?state=offline no Hub answers
 //   ?download      the module has to be downloaded, =fails, or there is an =update
 //   ?offer         missing modules are offered at the start, with ?nomodule all
+//   ?launcher      a newer launcher is there, =fails if it cannot be installed
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -263,6 +264,20 @@ export function demo(options: URLSearchParams): Engine {
     },
     stopDownload: async () => {
       isStopped = true;
+    },
+    newLauncher: () => after(options.has("launcher") ? { version: "0.2.0" } : null),
+    installLauncher: async (onProgress) => {
+      const total = 17_298_046;
+      for (let part = 0; part <= 20; part++) {
+        if (part > 10 && options.get("launcher") === "fails") {
+          throw { code: "update_failed", detail: "the connection was closed" } satisfies Problem;
+        }
+        onProgress({ done: (total * part) / 20, total });
+        await after(null, 100);
+      }
+      // The real launcher closes here.
+      await after(null, 2000);
+      location.reload();
     },
     installed: async (search) => {
       wasSearched ||= search;

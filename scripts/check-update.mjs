@@ -1,0 +1,125 @@
+// Installs the launcher, lets it update itself as a player would, and looks
+// whether the module beside it is still there. Changes this Windows account, so
+// it is meant for a computer that is thrown away.
+//
+// Usage: node scripts/check-update.mjs INSTALLER NEWER_INSTALLER NEWER_VERSION
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const [installer, newer, version] = process.argv.slice(2);
+const work = mkdtempSync(join(tmpdir(), "update-"));
+const DEBUG_PORT = 9222;
+const folder = join(process.env.LOCALAPPDATA, "OpenTrack");
+const program = join(folder, "opentrack-launcher.exe");
+
+function check(isRight, text) {
+  if (!isRight) throw new Error(`not true: ${text}`);
+  console.log(`ok: ${text}`);
+}
+
+const powershell = (command) =>
+  execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
+const installed = () => powershell(`(Get-Item '${program}').VersionInfo.ProductVersion`);
+const running = () => powershell("@(Get-Process opentrack-launcher -ErrorAction SilentlyContinue).Count");
+
+// A key that is thrown away signs the newer installer.
+const tauri = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
+const key = join(work, "key");
+const sign = (...args) => {
+  const { status, stderr } = spawnSync(process.execPath, [tauri, "signer", ...args], { encoding: "utf8" });
+  if (status !== 0) throw new Error(stderr);
+};
+sign("generate", "--ci", "--password", "test", "--write-keys", key);
+sign("sign", "--private-key-path", key, "--password", "test", "--app-version", version, newer);
+
+let latest = "";
+const server = createServer((request, response) => {
+  if (request.url === "/latest.json") return response.end(latest);
+  response.setHeader("content-length", statSync(newer).size);
+  createReadStream(newer).pipe(response);
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const site = `http://127.0.0.1:${server.address().port}`;
+
+const brand = join(work, "brand");
+cpSync(join(root, "brand"), brand, { recursive: true });
+const file = join(brand, "brand.json");
+const updates = { from: `${site}/latest.json`, key: readFileSync(`${key}.pub`, "utf8").trim() };
+writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), updates }));
+const args = [join(root, "scripts", "latest.mjs"), version, newer, `${site}/setup.exe`, file];
+const right = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }));
+
+check(spawnSync(installer, ["/S"]).status === 0, "the launcher is installed");
+const before = installed();
+const module = join(folder, "opentrack", "opentrack-start.exe");
+mkdirSync(dirname(module), { recursive: true });
+writeFileSync(module, "a module");
+
+spawn(program, {
+  detached: true,
+  stdio: "ignore",
+  env: {
+    ...process.env,
+    CRUSTLINE_BRAND: brand,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}`,
+  },
+}).unref();
+
+/** Runs an expression in the page of the launcher. */
+async function page() {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const pages = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json`).then((answer) => answer.json(), () => []);
+    const found = pages.find(({ type, url }) => type === "page" && url.startsWith("http://tauri.localhost"));
+    if (found) {
+      const socket = new WebSocket(found.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => Object.assign(socket, { onopen: resolve, onerror: reject }));
+      return socket;
+    }
+    await sleep(1000);
+  }
+  throw new Error("the launcher has not opened its window");
+}
+const socket = await page();
+let last = 0;
+function run(expression) {
+  const id = ++last;
+  return new Promise((resolve) => {
+    socket.addEventListener("message", ({ data }) => {
+      const answer = JSON.parse(data);
+      if (answer.id === id) resolve(answer.result.result.value);
+    });
+    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+  });
+}
+const call = (command, args = "{}") =>
+  run(`window.__TAURI_INTERNALS__.invoke("${command}", ${args}).then((value) => ({ value }), (problem) => ({ problem }))`);
+// What `Channel` of @tauri-apps/api turns into.
+const INSTALL = "{ onProgress: `__CHANNEL__:${window.__TAURI_INTERNALS__.transformCallback(() => {})}` }";
+
+latest = JSON.stringify({ ...right, version: before });
+check((await call("new_launcher")).value === null, "the same version is no update");
+
+// The site claims more than the owner has signed.
+latest = JSON.stringify({ ...right, version: "100.0.0" });
+check((await call("new_launcher")).value?.version === "100.0.0", "a newer version is found");
+const refused = await call("install_launcher", INSTALL);
+check(refused.problem?.code === "update_failed", `another version than the signed one is refused: ${refused.problem?.detail}`);
+check(installed() === before, "nothing was installed");
+
+latest = JSON.stringify(right);
+check((await call("new_launcher")).value?.version === version, `version ${version} is found`);
+// The launcher ends before it answers.
+void call("install_launcher", INSTALL);
+for (let attempt = 0; attempt < 90 && installed() !== version; attempt++) await sleep(1000);
+check(installed() === version, `version ${version} is installed`);
+check(readFileSync(module, "utf8") === "a module", "the module is still there");
+for (let attempt = 0; attempt < 30 && running() === "0"; attempt++) await sleep(1000);
+check(running() === "1", "the launcher has opened again");
+powershell("Stop-Process -Name opentrack-launcher");
+process.exit();

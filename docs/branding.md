@@ -29,6 +29,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 | `hubs` | `https://192.0.2.1:8443#<HubID>`. With the HubID, nobody else can answer in its place |
 | `servers` | ServerIDs in the order in which players see them |
 | `history` | `https://` address of a collector that publishes how many players there were. Without it, there are no charts |
+| `updates` | See [below](#updates). Without it, players install new versions themselves |
 | `game` | See [below](#the-game) |
 | `allow_networks` | For tests in a local network, such as `["192.168.1.0/24"]` |
 
@@ -50,6 +51,27 @@ Set `theme` to `dark`, `blue` or `light`. Then change single colours, for exampl
 | `accent`, `on-accent` | Charts, borders of what is selected and, a little darker, the main button. The text on it |
 | `highlight` | The selected entry of the menu and of the list |
 | `good`, `warning`, `bad` | Checks, warnings and bans. `good-back` and so on are the areas behind them |
+
+## Updates
+
+On Windows, the launcher looks for a newer version of itself at the start and every four hours, and offers it to the player. It installs only what you have signed, and only as the version that you have signed.
+
+1. **Make a key** with `npx @tauri-apps/cli signer generate -w updates.key`, and choose a password. Keep a copy of both in another place. Without them, launchers that players have already installed can never be updated again.
+2. **Name it in the brand.** `key` is the content of `updates.key.pub`:
+
+   ```json
+   "updates": {
+     "from": "https://github.com/example/launcher/releases/latest/download/latest.json",
+     "key": "dW50cnVzdGVk…"
+   }
+   ```
+3. **Let GitHub sign.** In the settings of your repository, make the environment `release`, only for the branch `main`, with the secrets `UPDATE_KEY` (the content of `updates.key`) and `UPDATE_KEY_PASSWORD`.
+4. **Publish.** Raise `version` in `Cargo.toml`, write `docs/releases/VERSION.md` and run the workflow "Release".
+
+An update replaces the files that its installer contains and leaves all others, so a starter in `extra` that is not public stays as it is. Give players a new one before an update that needs it.
+
+> [!NOTE]
+> A player who opens a new installer by hand is asked whether to remove the old version first. That also removes a starter that came with the old installer.
 
 ## The game
 

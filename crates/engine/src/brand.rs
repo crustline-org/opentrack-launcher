@@ -62,6 +62,10 @@ pub struct Brand {
     /// `https://example.org/data`. Hubs keep no history.
     #[serde(default)]
     pub history: Option<Url>,
+    /// Where newer versions of this launcher are. Without it, the player
+    /// installs them.
+    #[serde(default)]
+    pub updates: Option<Updates>,
     /// Only for tests in a local network.
     #[serde(default, deserialize_with = "parsed")]
     pub allow_networks: Vec<AddressRange>,
@@ -82,6 +86,16 @@ pub enum Theme {
 pub struct Link {
     pub label: String,
     pub url: Url,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Updates {
+    /// The file `latest.json` of the updater of Tauri.
+    pub from: Url,
+    /// As `tauri signer generate` prints it. Nothing else is installed than what
+    /// its other half has signed.
+    pub key: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -255,6 +269,12 @@ impl Game {
     }
 }
 
+/// Whether nobody on the way can read or change what comes from there.
+fn is_safe(site: &Url) -> bool {
+    let is_local = matches!(site.host_str(), Some("127.0.0.1" | "localhost"));
+    site.scheme() == "https" || site.scheme() == "http" && is_local
+}
+
 fn usual_arguments() -> Vec<String> {
     vec!["run".into(), "{game}".into()]
 }
@@ -334,10 +354,18 @@ impl Brand {
             );
         }
         if let Some(history) = &self.history {
-            let is_local = matches!(history.host_str(), Some("127.0.0.1" | "localhost"));
+            ensure!(is_safe(history), "\"history\" does not start with https://");
+        }
+        if let Some(updates) = &self.updates {
             ensure!(
-                history.scheme() == "https" || history.scheme() == "http" && is_local,
-                "\"history\" does not start with https://"
+                is_safe(&updates.from),
+                "\"updates\": \"from\" does not start with https://"
+            );
+            ensure!(
+                BASE64_STANDARD
+                    .decode(&updates.key)
+                    .is_ok_and(|key| key.starts_with(b"untrusted comment:")),
+                "\"updates\": \"key\" is not a public key of `tauri signer generate`"
             );
         }
         ensure!(!self.game.id.is_empty(), "\"game\": \"id\" is empty");
@@ -654,8 +682,18 @@ mod tests {
     #[test]
     fn mistakes_are_named() {
         assert!(read(|_| {}).is_ok());
-        let cases: [(&str, Value, &str); 10] = [
+        let cases: [(&str, Value, &str); 12] = [
             ("history", json!("http://example.org"), "https://"),
+            (
+                "updates",
+                json!({ "from": "http://example.org", "key": "" }),
+                "https://",
+            ),
+            (
+                "updates",
+                json!({ "from": "https://example.org", "key": "abcd" }),
+                "tauri signer generate",
+            ),
             ("id", json!("../other"), "\"id\" has"),
             ("network", json!("12"), "16 hexadecimal digits"),
             ("servers", json!(["12"]), "not a ServerID"),

@@ -1,9 +1,9 @@
 import "@fontsource-variable/manrope";
 import { group, type Entry, type View } from "./browse";
 import type { Context, Page } from "./context";
-import { type Goal, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
+import { type Goal, launcherDialog, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
 import { el } from "./dom";
-import type { Engine, Look, Player, ServerList, Settings } from "./engine";
+import type { Engine, Look, NewLauncher, Player, ServerList, Settings } from "./engine";
 import { connect, toProblem, windowControls } from "./engine";
 import { icon, type Icon } from "./icons";
 import { Installation } from "./installed";
@@ -16,6 +16,7 @@ import { chooseLanguage, t } from "./texts";
 import { welcome } from "./welcome";
 
 const REFRESH_MS = 60_000;
+const UPDATE_MS = 4 * 3_600_000;
 const VIEWS: View[] = ["servers", "favourites", "recent", "bans"];
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -65,6 +66,10 @@ class Launcher implements Context {
   private servers!: ListPage;
   private shown!: ListPage | ModulesPage | SettingsPage;
   private isLoading = false;
+  /** A newer version of the launcher. */
+  private update: NewLauncher | null = null;
+  /** The version that the player was asked about since the start. */
+  private askedAbout = "";
   private top = titleBar("", null);
   private readonly body = el("div", { class: "body" });
 
@@ -90,6 +95,8 @@ class Launcher implements Context {
     setInterval(() => {
       if (!document.hidden) void this.refresh();
     }, REFRESH_MS);
+    void this.lookForUpdate();
+    setInterval(() => void this.lookForUpdate(), UPDATE_MS);
     await this.open();
   }
 
@@ -111,7 +118,25 @@ class Launcher implements Context {
       this.offerMissing();
     };
     this.build();
+    this.offerUpdate();
     this.offerMissing();
+  }
+
+  private async lookForUpdate() {
+    // Without an answer, the launcher works as before, and asks again later.
+    const update = await this.engine.newLauncher().catch(() => null);
+    if (update === null) return;
+    this.update = update;
+    if (!this.servers) return;
+    this.drawTop(true);
+    this.offerUpdate();
+  }
+
+  /** Once after each start. The button at the top stays. */
+  private offerUpdate() {
+    if (this.update === null || this.update.version === this.askedAbout || document.querySelector(".overlay")) return;
+    this.askedAbout = this.update.version;
+    launcherDialog(this.engine, this.update);
   }
 
   /** Once for each module, as soon as the disks were looked through. */
@@ -162,13 +187,17 @@ class Launcher implements Context {
       look.clients.length > 0 && item(t("modules.short"), this.page === "modules", () => this.go("modules")),
       item(t("settings"), this.page === "settings", () => this.go("settings")),
     );
+    const { update } = this;
+    const renew =
+      update !== null &&
+      el("button", { class: "primary renew", onclick: () => launcherDialog(this.engine, update) }, t("launcher_update"));
     const me = el(
       "button",
       { class: "me", title: nickname, onclick: () => this.go("settings") },
       el("span", { class: "avatar", "aria-hidden": "true" }, (nickname[0] ?? "?").toLocaleUpperCase()),
       el("span", {}, nickname),
     );
-    const top = titleBar(look.name, look.logo, ...(hasMenu ? [menu, me] : []));
+    const top = titleBar(look.name, look.logo, ...(hasMenu ? [menu, ...(renew ? [renew] : []), me] : []));
     this.top.replaceWith(top);
     this.top = top;
   }
@@ -235,7 +264,9 @@ class Launcher implements Context {
     this.servers?.update();
     if (this.shown instanceof ModulesPage) this.shown.draw();
     // Something else may have been open before.
-    if (this.servers) this.offerMissing();
+    if (!this.servers) return;
+    this.offerUpdate();
+    this.offerMissing();
   }
 }
 

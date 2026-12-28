@@ -181,5 +181,11 @@
   "update.question": "Вышла новая версия модуля: {name} {version}. Скачать с {site}, сайта его авторов?",
   "update.later": "Играть без неё",
   "fix.modules_own": "У меня он есть",
-  "fix.settings": "Настройки"
+  "fix.settings": "Настройки",
+  "launcher_update": "Обновить",
+  "launcher_update.title": "Новая версия лаунчера",
+  "launcher_update.text": "Вышла версия {version}. Лаунчер закроется, установит её и откроется снова. Игрок, настройки и модули останутся.",
+  "launcher_update.later": "Не сейчас",
+  "launcher_update.installing": "Устанавливаем…",
+  "problem.update_failed": "Не удалось обновить лаунчер. Установленная версия продолжит работать. Попробуйте позже."
 }

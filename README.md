@@ -37,6 +37,7 @@ Download it from the [releases](https://github.com/crustline-org/opentrack-launc
 - **Modules come by themselves.** If FasterMP, AmericasM, ReVIved-MP or VI-MP is missing, the launcher offers to [download it](docs/branding.md#a-download) from the site of its authors. It uses only files that the authors have signed, or the exact version that we tried.
 - **Projects and single servers in one list.** A project opens and shows its servers, and "Quick start" picks one with many players and free room.
 - **A list that nobody can switch off.** It comes from several independent Hubs. Servers that the player knows work even if all Hubs are gone.
+- **Updates with one click** on Windows. The launcher says when there is a new version, installs it and opens again.
 - **Favourites, recent servers and bans** at hand, and filters by mode and module.
 - **Clear answers.** A ban shows its reason. A server that needs another version of the game says so before the start.
 - **The same list inside the game.** A game with the Crustline library can show these servers in the player's language and move to another one without a new start.
@@ -101,7 +102,8 @@ flowchart LR
 
 ## What is missing
 
-- **Signed files and updates.** For now, install a new version over the old one.
+- **Signed files.** Windows warns about an unknown publisher when you install the launcher yourself. Its [updates](docs/branding.md#updates) are signed with a key of our own.
+- **Updates on Linux.** There, install a new version over the old one.
 - **A start of the real San Andreas** through this launcher.
 - **The service on Linux.** There, only the permissions of the file protect the key, and servers that ask for a chip do not let players in.
 - **A try of the service on many real computers.** So far, automatic checks have used it.
