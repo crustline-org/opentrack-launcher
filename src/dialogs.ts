@@ -1,5 +1,5 @@
 import { el } from "./dom";
-import type { Engine, Offer, Player, Progress, Problem, Stage } from "./engine";
+import type { Engine, NewLauncher, Offer, Player, Progress, Problem, Stage } from "./engine";
 import { toProblem } from "./engine";
 import { loader } from "./loader";
 import { describe, megabytes, t } from "./texts";
@@ -363,4 +363,36 @@ export function offerDialog(engine: Engine, names: string[], onDone: () => void)
   body.replaceChildren(el("p", {}, t("missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
   draw();
   for (const row of rows) void ask(row);
+}
+
+/** Offers a newer version of the launcher itself. */
+export function launcherDialog(engine: Engine, { version }: NewLauncher) {
+  const { body, close } = openDialog(t("launcher_update.title"), false);
+  const button = (text: string, isPrimary: boolean, onclick: () => void) =>
+    el("button", { type: "button", class: isPrimary ? "primary" : "", onclick }, text);
+  const text = el("p", {}, t("launcher_update.text", { version }));
+  const later = () => button(t("launcher_update.later"), false, close);
+
+  const install = async () => {
+    const bar = el("progress", { "aria-label": t("launcher_update.title") });
+    const amount = el("p", { role: "status" });
+    body.replaceChildren(text, bar, amount);
+    try {
+      // The launcher closes before this returns.
+      await engine.installLauncher(({ done, total }) => {
+        if (total !== null) [bar.max, bar.value] = [total, done];
+        amount.textContent =
+          done === total
+            ? t("launcher_update.installing")
+            : t("download.progress", { done: megabytes(done), total: total === null ? "?" : megabytes(total) });
+      });
+    } catch (error) {
+      const again = button(t("again"), true, () => void install());
+      body.replaceChildren(problemView(toProblem(error)), el("div", { class: "actions" }, later(), again));
+      again.focus();
+    }
+  };
+  const agree = button(t("launcher_update"), true, () => void install());
+  body.replaceChildren(text, el("div", { class: "actions" }, later(), agree));
+  agree.focus();
 }

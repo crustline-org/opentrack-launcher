@@ -2,6 +2,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use std::path::PathBuf;
 
 use opentrack_launcher_engine::brand::Look;
@@ -247,12 +249,14 @@ fn main() {
     }));
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let launcher = Launcher::open(app.handle());
             if let (Ok(engine), Some(window)) = (&launcher.0, app.get_webview_window("main")) {
                 window.set_title(&engine.look().name)?;
             }
             app.manage(launcher);
+            app.manage(update::Found::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -280,6 +284,8 @@ fn main() {
             update,
             download,
             stop_download,
+            update::new_launcher,
+            update::install_launcher,
             choose_directory,
             choose_program,
             open_link

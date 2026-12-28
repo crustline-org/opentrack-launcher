@@ -212,6 +212,16 @@
       }
     },
     "history": { "type": "string", "description": "Where a collector publishes how many players there were, for the charts. https://" },
+    "updates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "key"],
+      "description": "Where the launcher finds newer versions of itself.",
+      "properties": {
+        "from": { "type": "string", "description": "Address of latest.json. https://" },
+        "key": { "type": "string", "description": "Public key that `npx @tauri-apps/cli signer generate` prints." }
+      }
+    },
     "allow_networks": {
       "type": "array",
       "items": { "type": "string" },

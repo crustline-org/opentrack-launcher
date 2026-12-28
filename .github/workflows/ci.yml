@@ -64,6 +64,14 @@ jobs:
           name: windows-installer
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      - name: Let the launcher update itself
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/old"
+          mv target/release/bundle/nsis/*.exe "$RUNNER_TEMP/old/setup.exe"
+          npm run build -- --bundles nsis --config '{"version":"99.0.0"}'
+          mv target/release/bundle/nsis/*.exe "$RUNNER_TEMP/newer.exe"
+          node scripts/check-update.mjs "$RUNNER_TEMP/old/setup.exe" "$RUNNER_TEMP/newer.exe" 99.0.0
 
   linux-packages:
     name: Linux packages

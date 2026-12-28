@@ -182,5 +182,11 @@
   "update.question": "There is a new version of the module: {name} {version}. Download it from {site}, the site of its authors?",
   "update.later": "Play without it",
   "fix.modules_own": "I have it",
-  "fix.settings": "Settings"
+  "fix.settings": "Settings",
+  "launcher_update": "Update",
+  "launcher_update.title": "New version of the launcher",
+  "launcher_update.text": "Version {version} is out. The launcher closes, installs it and opens again. Your player, settings and modules stay.",
+  "launcher_update.later": "Not now",
+  "launcher_update.installing": "Installing…",
+  "problem.update_failed": "The launcher could not be updated. The installed version keeps working. Try again later."
 }

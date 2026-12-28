@@ -152,6 +152,11 @@ export interface Progress {
   total: number | null;
 }
 
+/** A newer version of the launcher itself. */
+export interface NewLauncher {
+  version: string;
+}
+
 /** Every call fails with a `Problem`. */
 export interface Engine {
   look(): Promise<Look>;
@@ -197,6 +202,10 @@ export interface Engine {
   /** Only after the player has agreed. Returns the file that is now there. */
   download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<string>;
   stopDownload(): Promise<void>;
+  /** `null` if this is the newest version, or if the brand has no updates. */
+  newLauncher(): Promise<NewLauncher | null>;
+  /** Installs what `newLauncher` has found. The launcher closes and opens again. */
+  installLauncher(onProgress: (progress: Progress) => void): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;
   openLink(index: number): Promise<void>;
@@ -226,6 +235,8 @@ const real: Engine = {
   download: (server, client, onProgress) =>
     invoke("download", { server, client, onProgress: new Channel(onProgress) }),
   stopDownload: () => invoke("stop_download"),
+  newLauncher: () => invoke("new_launcher"),
+  installLauncher: (onProgress) => invoke("install_launcher", { onProgress: new Channel(onProgress) }),
   chooseDirectory: () => invoke("choose_directory"),
   chooseProgram: () => invoke("choose_program"),
   openLink: (index) => invoke("open_link", { index }),

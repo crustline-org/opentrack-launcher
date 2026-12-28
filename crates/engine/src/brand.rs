@@ -66,6 +66,10 @@ pub struct Brand {
     /// `https://example.org/data`. Hubs keep no history.
     #[serde(default)]
     pub history: Option<Url>,
+    /// Where newer versions of this launcher are. Without it, the player
+    /// installs them.
+    #[serde(default)]
+    pub updates: Option<Updates>,
     /// Only for tests in a local network.
     #[serde(default, deserialize_with = "parsed")]
     pub allow_networks: Vec<AddressRange>,
@@ -99,6 +103,16 @@ pub enum Theme {
 pub struct Link {
     pub label: String,
     pub url: Url,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Updates {
+    /// The file `latest.json` of the updater of Tauri.
+    pub from: Url,
+    /// As `tauri signer generate` prints it. Nothing else is installed than what
+    /// its other half has signed.
+    pub key: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -348,6 +362,18 @@ impl Brand {
                 link.url.scheme() == "https",
                 "the link {:?} does not start with https://",
                 link.label
+            );
+        }
+        if let Some(updates) = &self.updates {
+            ensure!(
+                is_safe(&updates.from),
+                "\"updates\": \"from\" does not start with https://"
+            );
+            ensure!(
+                BASE64_STANDARD
+                    .decode(&updates.key)
+                    .is_ok_and(|key| key.starts_with(b"untrusted comment:")),
+                "\"updates\": \"key\" is not a public key of `tauri signer generate`"
             );
         }
         if let Some(approved) = &self.approved {
@@ -693,8 +719,18 @@ mod tests {
     #[test]
     fn mistakes_are_named() {
         assert!(read(|_| {}).is_ok());
-        let cases: [(&str, Value, &str); 10] = [
+        let cases: [(&str, Value, &str); 12] = [
             ("history", json!("http://example.org"), "https://"),
+            (
+                "updates",
+                json!({ "from": "http://example.org", "key": "" }),
+                "https://",
+            ),
+            (
+                "updates",
+                json!({ "from": "https://example.org", "key": "abcd" }),
+                "tauri signer generate",
+            ),
             ("id", json!("../other"), "\"id\" has"),
             ("network", json!("12"), "16 hexadecimal digits"),
             ("servers", json!(["12"]), "not a ServerID"),
