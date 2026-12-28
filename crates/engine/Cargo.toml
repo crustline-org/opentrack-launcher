@@ -14,18 +14,23 @@ workspace = true
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+blake3 = { version = "1", features = ["pure"] }
 crustline-chip.workspace = true
 crustline-client.workspace = true
 crustline-core.workspace = true
 crustline-net.workspace = true
+ed25519-dalek = "3.0.0"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 hex = "0.4.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "rustls"] }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.3"
 tokio = { version = "1", features = ["io-util", "process", "rt", "sync"] }
 url = { version = "2", features = ["serde"] }
 zeroize = "1"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use opentrack_launcher_engine::brand::Look;
 use opentrack_launcher_engine::{
-    Code, Engine, Installed, List, Player, Problem, Series, Settings, ShownGame, Stage, Totals,
+    Code, Engine, Installed, List, Offer, Player, Problem, Progress, Series, Settings, ShownGame,
+    Stage, Totals,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -161,6 +162,52 @@ async fn play(
     engine.play(server, client, accept_unknown, report).await
 }
 
+/// What a download would bring for this server.
+#[tauri::command]
+async fn offer(
+    launcher: State<'_, Launcher>,
+    server: Option<String>,
+    client: Option<String>,
+) -> Result<Offer> {
+    let engine = launcher.engine()?;
+    engine.offer(server.as_deref(), client.as_deref()).await
+}
+
+/// A newer version of a module that was downloaded before.
+#[tauri::command]
+async fn update(
+    launcher: State<'_, Launcher>,
+    server: Option<String>,
+    client: Option<String>,
+) -> Result<Option<Offer>> {
+    let engine = launcher.engine()?;
+    Ok(engine.update(server.as_deref(), client.as_deref()).await)
+}
+
+/// The page calls it only after the player has agreed. It names a server, and
+/// the address comes from the brand.
+#[tauri::command]
+async fn download(
+    launcher: State<'_, Launcher>,
+    server: Option<String>,
+    client: Option<String>,
+    on_progress: Channel<Progress>,
+) -> Result<PathBuf> {
+    let report = move |progress| {
+        // The window may have been closed.
+        let _ = on_progress.send(progress);
+    };
+    let engine = launcher.engine()?;
+    let (server, client) = (server.as_deref(), client.as_deref());
+    engine.download(server, client, report).await
+}
+
+#[tauri::command]
+fn stop_download(launcher: State<'_, Launcher>) -> Result<()> {
+    launcher.engine()?.stop_download();
+    Ok(())
+}
+
 /// Lets the player choose the folder of the game. `None` if they changed their
 /// mind.
 #[tauri::command]
@@ -229,6 +276,10 @@ fn main() {
             set_favourite,
             ping,
             play,
+            offer,
+            update,
+            download,
+            stop_download,
             choose_directory,
             choose_program,
             open_link

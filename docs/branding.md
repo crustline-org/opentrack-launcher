@@ -121,7 +121,7 @@ For each layer:
 | `choices` | What the player has chosen in the layer's own launcher, so that the game looks the same from here. `file` is a JSON file in `%APPDATA%`. Each of the `values` has a `field`, such as `launch.resolution`, an `argument` or a `variable` for the layer, and what is `usual` without a choice. `{screen}` is the size of the screen, at most 1920x1200. Put `{choices}` where the arguments belong |
 | `modules_variable` | The variable with the folder of modules, if the layer loads them itself. Otherwise the launcher loads your library before the layer runs, which works only on Windows |
 
-`{game}` is the path of the game, and `{home}` the folder of the layer. The launcher downloads neither games nor layers.
+`{game}` is the path of the game, and `{home}` the folder of the layer. The launcher downloads neither games nor layers, and a module only if its `download` says from where.
 
 ### A starter
 
@@ -156,6 +156,42 @@ Put your starter with everything it needs into a folder `extra` at the top of th
 | `arguments` | For your starter. `{file}` is the path of the file, and `{folder}` its folder |
 | `modules` | The folder with the module itself, if it is another one than that of `file` |
 | `is_loaded_by_starter` | `true` if your starter can load it into any layer. Otherwise it works only with a layer that has a `modules_variable` |
+| `download` | Where the launcher can get the module. Without it, the player installs it |
+
+#### A download
+
+If the module is not on the computer, the launcher offers to download it. It does so once at the start, in one dialog with all modules that are missing, and again when the player joins a server that needs it. It always asks first and says what comes from where, and how large it is.
+
+```json
+"download": {
+  "kind": "fastermp",
+  "from": "https://fastermp.app/downloads",
+  "key": "4ff860b1fac61cad8bddc5d74929ec740df2a81506e20d71ad8309efe26e0377",
+  "oldest": 193
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | How the authors publish their files. `fastermp`, `americasm`, `vimp` or `archive` |
+| `from` | Over HTTPS. For `fastermp`, the folder with `update.json`. For `americasm`, the repository with the releases, such as `https://git.gtahub.st/Vonsek/AmericasM`. For `vimp`, the one on GitHub. For `archive`, the file itself |
+| `key` | Their public key. The launcher uses only files that they have signed with it |
+| `oldest` | The oldest version that a server can ask for, because old ones have known mistakes. A number for `fastermp`, and three such as `"6.0.0"` for the others |
+
+An `archive` is one ZIP file, for authors who do not sign. It has no `key` and no `oldest`, but these:
+
+| Field | Meaning |
+|---|---|
+| `version` | Such as `"0.1.463"` |
+| `size` | Of the file, in bytes |
+| `sha256` | Of the file. The launcher uses no other one, so players get exactly the version that you have tried |
+
+Players get a newer one with the next release of your launcher. If everything in the archive is in one folder, that folder is left out.
+
+- **No server and no Hub can name an address or a key.** Both come only from your brand. A server can say in its announcement which version it needs, as the `component` of its [`compat`](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-core/src/compat.rs): with the `name` of the module, and build 214 of FasterMP as version `214.0.0`. Without a `max`, or without any of it, the player gets the newest version.
+- **Each version has its own folder** in the data of the launcher, below `modules`, so servers with different versions do not disturb each other. A version stays there until somebody deletes its folder.
+- **Updates.** FasterMP updates itself. For the others, the launcher looks before each start whether there is a newer version, and the player can also play without it.
+- **A copy of the player's own comes first.** The launcher neither changes nor checks it.
 
 The starter gets these arguments, then your own, then `--report --` and the command of the layer:
 

@@ -20,6 +20,7 @@ export class ModulesPage {
     const { isSearching } = installation;
     const ready = look.clients.filter(({ name }) => installation.files(name).length > 0).length;
     const state = isSearching ? t("modules.searching") : t("modules.ready", { ready, all: look.clients.length });
+    const missing = installation.toDownload();
     const search = () => {
       this.wrong.clear();
       void installation.search();
@@ -32,10 +33,21 @@ export class ModulesPage {
         { class: "heading" },
         el("div", {}, el("h1", {}, t("modules")), el("p", { role: "status" }, state)),
         el(
-          "button",
-          { type: "button", class: "primary", disabled: isSearching, onclick: search },
-          icon("refresh"),
-          t(isSearching ? "searching" : "modules.search"),
+          "div",
+          { class: "actions" },
+          missing.length > 0 &&
+            el(
+              "button",
+              { type: "button", class: "primary", onclick: () => this.context.offer(missing) },
+              icon("download"),
+              t("modules.download"),
+            ),
+          el(
+            "button",
+            { type: "button", class: missing.length > 0 ? "" : "primary", disabled: isSearching, onclick: search },
+            icon("refresh"),
+            t(isSearching ? "searching" : "modules.search"),
+          ),
         ),
       ),
       el("div", { class: isSearching ? "rail busy" : "rail", "aria-hidden": "true" }),
@@ -53,12 +65,14 @@ export class ModulesPage {
     const entries = this.context.entries.filter((entry) => entry.game === game);
     const servers = entries.reduce((count, entry) => count + entry.servers.length, 0);
     const projects = entries.filter(({ isProject }) => isProject).length;
+    const hasDownload = installation.hasDownload(name);
     const mark =
       file !== undefined
         ? el("span", { class: "pill good" }, t("module.ready"))
         : isSearching
           ? el("span", { class: "pill" }, t("searching"))
-          : el("span", { class: "pill bad" }, t("module.missing"));
+          : el("span", { class: hasDownload ? "pill" : "pill bad" }, t("module.missing"));
+    const missing = t(isSearching ? "modules.searching" : hasDownload ? "client.download" : "module.missing_text");
     const copies = el(
       "select",
       { "aria-label": t("module.copies"), onchange: () => void this.choose(name, copies.value) },
@@ -67,7 +81,9 @@ export class ModulesPage {
     const place =
       files.length > 1
         ? el("label", { class: "copies" }, `${t("module.copies")}: ${number(files.length)}`, copies)
-        : el("p", { class: "path" }, file !== undefined ? folder(file) : t(isSearching ? "modules.searching" : "module.missing_text"));
+        : el("p", { class: "path" }, file !== undefined ? folder(file) : missing);
+    const download = () =>
+      this.context.play({ id: null, name, client: name, picture: null, onDownloaded: (file) => void this.choose(name, file) });
     const open = () => this.context.play({ id: null, name, client: name, picture: null });
     return el(
       "article",
@@ -85,6 +101,10 @@ export class ModulesPage {
           icon("folder"),
           t(file !== undefined ? "module.other_folder" : "module.folder"),
         ),
+        hasDownload &&
+          !isSearching &&
+          !installation.isDownloaded(name) &&
+          el("button", { type: "button", title: t("module.download_text"), onclick: download }, icon("download"), t("download")),
         look.starts_alone &&
           file !== undefined &&
           el("button", { type: "button", title: t("open_game.text"), onclick: open }, t("open_game")),

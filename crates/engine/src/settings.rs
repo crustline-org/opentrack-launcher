@@ -25,6 +25,9 @@ pub struct Settings {
     /// Files of the multiplayer modules that the player has chosen, by the names
     /// of the modules. Without a choice, the newest one is used.
     pub clients: BTreeMap<String, PathBuf>,
+    /// Names of the modules that the launcher has offered to download, so that it
+    /// asks only once.
+    pub offered: Vec<String>,
     /// The player says that the recovery phrase is written down.
     pub phrase_saved: bool,
 }

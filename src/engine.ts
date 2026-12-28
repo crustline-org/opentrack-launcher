@@ -15,7 +15,7 @@ export interface Look {
   asks_for_game: boolean;
   uses_layers: boolean;
   /** The modules that connect the game with servers, and the game of those servers. */
-  clients: { name: string; game: string }[];
+  clients: { name: string; game: string; has_download: boolean }[];
   /** There are charts of how many players there were. */
   has_history: boolean;
   /** The game shows the servers itself and can start without one. */
@@ -30,6 +30,8 @@ export interface Settings {
   added_layers: string[];
   /** Files of modules that the player has chosen, by the names of the modules. */
   clients: Record<string, string>;
+  /** Names of the modules that were offered for download, to ask only once. */
+  offered: string[];
   phrase_saved: boolean;
 }
 
@@ -53,7 +55,7 @@ export interface Installed {
   games: Game[];
   layers: Layer[];
   /** Every module of the brand, and where copies of it are. The first one is used. */
-  clients: { name: string; files: string[] }[];
+  clients: { name: string; files: string[]; is_downloaded: boolean }[];
   is_complete: boolean;
 }
 
@@ -131,6 +133,25 @@ export interface ServerList {
 
 export type Stage = "signing_in" | "starting" | "running";
 
+/** A module that the launcher can download. */
+export interface Offer {
+  name: string;
+  /** Such as `214` or `6.4.0`. */
+  version: string;
+  /** The site of its authors. */
+  site: string;
+  /** In bytes, if the site says so. */
+  size: number | null;
+  /** The authors sign their files. Otherwise the brand says which one it is. */
+  is_signed: boolean;
+}
+
+/** In bytes. */
+export interface Progress {
+  done: number;
+  total: number | null;
+}
+
 /** Every call fails with a `Problem`. */
 export interface Engine {
   look(): Promise<Look>;
@@ -169,6 +190,13 @@ export interface Engine {
     acceptUnknown: boolean,
     onStage: (stage: Stage) => void,
   ): Promise<void>;
+  /** What `download` would bring, after `play` has failed with `client_to_download`. */
+  offer(server: string | null, client: string | null): Promise<Offer>;
+  /** A newer version of a module that was downloaded before, or `null`. */
+  update(server: string | null, client: string | null): Promise<Offer | null>;
+  /** Only after the player has agreed. Returns the file that is now there. */
+  download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<string>;
+  stopDownload(): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;
   openLink(index: number): Promise<void>;
@@ -193,6 +221,11 @@ const real: Engine = {
   ping: (server) => invoke("ping", { server }),
   play: (server, client, acceptUnknown, onStage) =>
     invoke("play", { server, client, acceptUnknown, onStage: new Channel(onStage) }),
+  offer: (server, client) => invoke("offer", { server, client }),
+  update: (server, client) => invoke("update", { server, client }),
+  download: (server, client, onProgress) =>
+    invoke("download", { server, client, onProgress: new Channel(onProgress) }),
+  stopDownload: () => invoke("stop_download"),
   chooseDirectory: () => invoke("choose_directory"),
   chooseProgram: () => invoke("choose_program"),
   openLink: (index) => invoke("open_link", { index }),
