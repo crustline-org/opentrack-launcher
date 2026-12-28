@@ -739,6 +739,10 @@ main {
   margin-bottom: 24px;
 }
 
+.welcome .loader {
+  margin: 0 0 16px -14px;
+}
+
 /* List of servers */
 
 .list-page {
@@ -1203,6 +1207,16 @@ main {
   color: var(--muted);
 }
 
+.loader {
+  display: block;
+  width: 112px;
+  height: 112px;
+}
+
+.loading .loader {
+  margin: 0 auto 16px;
+}
+
 .empty button {
   margin-top: 16px;
   color: var(--text);
@@ -1437,6 +1451,19 @@ input[type="checkbox"] {
   color: var(--muted);
 }
 
+.going {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.going .loader {
+  flex: none;
+  width: 88px;
+  height: 88px;
+}
+
 .stages li {
   display: flex;
   align-items: center;
@@ -1467,7 +1494,7 @@ input[type="checkbox"] {
   border-color: var(--accent);
 }
 
-.stages + .actions:empty {
+.going + .actions:empty {
   display: none;
 }
 

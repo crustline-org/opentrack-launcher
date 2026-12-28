@@ -4,6 +4,7 @@ import { nicknameField, showPhraseHere, submit } from "./dialogs";
 import { el } from "./dom";
 import type { Engine, Look, Player } from "./engine";
 import { type Installation } from "./installed";
+import { loader } from "./loader";
 import { needs } from "./needs";
 import { t } from "./texts";
 
@@ -17,12 +18,14 @@ export function welcome(
 ): Promise<void> {
   const form = el("section", { class: "form" });
   const search = el("section", { class: "search" });
+  const sign = installation.isSearching ? loader() : null;
   const draw = () => {
     const { isSearching } = installation;
+    if (!isSearching) void sign?.finish();
     search.replaceChildren(
       el("h2", {}, t(isSearching ? "welcome.searching" : "welcome.found")),
       el("p", {}, t(isSearching ? "welcome.searching_text" : "welcome.found_text")),
-      el("div", { class: isSearching ? "rail busy" : "rail", "aria-hidden": "true" }),
+      sign?.element ?? el("div", { class: isSearching ? "rail busy" : "rail", "aria-hidden": "true" }),
       el("ul", { class: "checks" }, ...needs(look, player, installation)),
     );
   };

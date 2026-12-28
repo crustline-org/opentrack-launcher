@@ -8,6 +8,7 @@ import { el } from "./dom";
 import type { Series, Server, Totals } from "./engine";
 import { flag } from "./flags";
 import { icon } from "./icons";
+import { loader } from "./loader";
 import { date, number, t } from "./texts";
 
 const PAGE = 12;
@@ -24,6 +25,8 @@ type Counted = Pick<Entry, "players" | "places">;
 
 export class ListPage {
   readonly element: HTMLElement;
+  /** Until there is a first list. */
+  readonly loader = loader();
   private wishes = { ...NO_WISHES };
   private page = 0;
   private isList = localStorage.getItem(STYLE_KEY) === "list";
@@ -297,7 +300,9 @@ export class ListPage {
 
   private empty(): HTMLElement {
     const { list } = this.context;
-    if (!list) return el("p", { class: "empty", role: "status" }, t("loading"));
+    if (!list) {
+      return el("div", { class: "empty loading" }, this.loader?.element ?? null, el("p", { role: "status" }, t("loading")));
+    }
     const { view } = this.wishes;
     const hasOthers = browse(this.entries, { ...NO_WISHES, view }).length > 0;
     const reset = () => {

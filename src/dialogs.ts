@@ -1,6 +1,7 @@
 import { el } from "./dom";
 import type { Engine, Player, Problem, Stage } from "./engine";
 import { toProblem } from "./engine";
+import { loader } from "./loader";
 import { describe, t } from "./texts";
 
 /** Problems whose detail is meant for the player and not only for experts. */
@@ -159,6 +160,7 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     const steps = goal.id === null ? STAGES.slice(1) : STAGES;
     const lines = steps.map((stage) => el("li", {}, t(`stage.${stage}`)));
     const actions = el("div", { class: "actions" });
+    const sign = loader();
     const show = (stage: Stage) => {
       const place = steps.indexOf(stage);
       lines.forEach((line, index) => {
@@ -166,10 +168,12 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
         line.className = isDone ? "done" : index === place ? "current" : "";
       });
       // The game goes on without this dialog. Before, nothing can be stopped.
+      if (stage === "running") void sign?.finish();
       if (stage === "running") actions.replaceChildren(button(t("close"), false, close));
     };
     show(steps[0]!);
-    body.replaceChildren(el("ol", { class: "stages", role: "status" }, ...lines), actions);
+    const stages = el("ol", { class: "stages", role: "status" }, ...lines);
+    body.replaceChildren(el("div", { class: "going" }, stages, sign?.element ?? null), actions);
     try {
       await engine.play(goal.id, goal.client, acceptUnknown, show);
       close();

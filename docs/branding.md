@@ -22,7 +22,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 | `name` | Name of the launcher and its window |
 | `id` | 3 to 64 letters, digits, dots or dashes |
 | `tagline` | Line beside the number of players if there is no chart, by language: `{"en": "…"}` |
-| `logo`, `background` | A square sign beside the name, and a picture behind the servers. SVG, PNG, JPEG or WebP files in this folder, up to 8 MB |
+| `logo`, `background` | A square sign beside the name, and a picture behind the servers. SVG, PNG, JPEG or WebP files in this folder, up to 8 MB. While players wait, the ring of OpenTrack opens and turns. With another logo there is only text |
 | `theme`, `colors` | See [below](#colours) |
 | `links` | Buttons at the end of the settings: `{"label": "Forum", "url": "https://…"}` |
 | `network` | 16 hexadecimal digits |
