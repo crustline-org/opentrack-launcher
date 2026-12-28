@@ -30,6 +30,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Without it, players who cannot reach the newest list see no server.
+          test -f brand/approved.json
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
           mkdir release
           find files -type f -exec mv --target-directory release {} +

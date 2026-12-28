@@ -57,6 +57,26 @@
       "items": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
       "description": "ServerIDs. Shows only these, in this order. Empty shows all servers of the game."
     },
+    "approved": {
+      "type": "object",
+      "required": ["from", "keys"],
+      "additionalProperties": false,
+      "description": "Instead of servers: a list that you sign and can change after the release.",
+      "properties": {
+        "from": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^https://" },
+          "description": "Where the newest list is. Each address is enough."
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[0-9a-fA-F]{66}([0-9a-fA-F]{64})?$" },
+          "description": "P-256 keys of those who may sign, as SEC1. One signature is enough."
+        },
+        "file": { "type": "string", "description": "A copy in this folder, for players who cannot reach the addresses." }
+      }
+    },
     "game": {
       "type": "object",
       "required": ["id", "start"],

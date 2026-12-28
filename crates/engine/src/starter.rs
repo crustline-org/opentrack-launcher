@@ -35,6 +35,8 @@ pub struct Wish<'a> {
     /// The other modules of the brand, with their files if they are there. The
     /// player can move to their servers from inside the game.
     pub others: Vec<(&'a Client, Option<PathBuf>)>,
+    /// The newest list of approved servers that this launcher knows.
+    pub approved: Option<PathBuf>,
 }
 
 /// The game and what runs it.
@@ -72,6 +74,9 @@ pub fn command(
     option("--nickname", wish.nickname.into());
     if let Some(history) = &brand.history {
         option("--history", history.as_str().into());
+    }
+    if let Some(approved) = &wish.approved {
+        option("--approved", approved.into());
     }
     if let Some(server) = wish.server {
         option("--join", server.into());

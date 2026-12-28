@@ -26,6 +26,7 @@ use crustline_core::picture::{PictureHash, Size};
 use crustline_core::record::{Network, SubjectId};
 use crustline_net::outgoing::resolve;
 use crustline_net::system_clock;
+use opentrack_approved::Approval;
 use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::process::Command;
@@ -49,6 +50,8 @@ use crate::starter::{self, Wish};
 #[cfg(not(windows))]
 mod in_file;
 
+/// The newest list of approved servers, in the folder of the player.
+const APPROVED: &str = "approved.json";
 /// How many Hubs are asked, as in the terminal program.
 const HUBS: usize = 3;
 
@@ -96,6 +99,8 @@ pub struct Parts {
     /// The servers of the last list, by their ServerIDs.
     known: Mutex<HashMap<String, Known>>,
     charts: Mutex<Option<Kept>>,
+    /// Which servers the owner has approved, if the brand asks for that.
+    approval: Option<Mutex<Approval>>,
     /// Held while a game is started or runs.
     game: Mutex<()>,
     /// The player no longer wants the download that runs.
@@ -182,6 +187,23 @@ impl Engine {
         let data = data.join(&brand.id);
         std::fs::create_dir_all(&data)
             .with_context(|| format!("cannot create {}", data.display()))?;
+        let approval = match (&brand.approved, brand.network) {
+            (Some(approved), Some(network)) => {
+                let source = opentrack_approved::Source {
+                    keys: approved.keys.clone(),
+                    network: network.0,
+                    sites: approved.from.clone(),
+                    files: approved
+                        .file
+                        .iter()
+                        .map(|file| directory.join(file))
+                        .collect(),
+                    kept: data.join(APPROVED),
+                };
+                Some(Mutex::new(Approval::new(source)?))
+            }
+            _ => None,
+        };
         Ok(Self(Arc::new(Parts {
             brand,
             look,
@@ -193,6 +215,7 @@ impl Engine {
             files: Mutex::default(),
             known: Mutex::default(),
             charts: Mutex::default(),
+            approval,
             game: Mutex::default(),
             is_stopped: AtomicBool::new(false),
         })))
@@ -691,7 +714,8 @@ impl Engine {
             _ => None,
         };
         let question = Question::Servers(game);
-        let (found, problem) = match hubs.ask(&question).await {
+        let (answer, only) = tokio::join!(hubs.ask(&question), self.only());
+        let (found, mut problem) = match answer {
             Ok(found) => (found, None),
             Err(error) => {
                 let nothing = Found {
@@ -704,7 +728,14 @@ impl Engine {
         };
         let history = History::read(&self.history_path());
         let profile = profile.as_ref();
-        let servers = servers::list(&self.brand, &self.setup, profile, &history, &found);
+        // Without the list, a server that nobody has approved could be on top.
+        let only = only.unwrap_or_else(|| {
+            let error = anyhow::anyhow!("the list of approved servers cannot be read");
+            problem.get_or_insert_with(|| Problem::from_error(Code::NoHub, &error));
+            Some(Vec::new())
+        });
+        let only = only.as_deref();
+        let servers = servers::list(&self.brand, only, &self.setup, profile, &history, &found);
         let projects = servers::projects(&found.catalog, &history, &servers);
         *self.known.lock().await = known(profile, &found);
         if problem.is_none() {
@@ -716,6 +747,17 @@ impl Engine {
             asked: found.asked,
             problem,
         })
+    }
+
+    /// The only servers that are shown, in their order. `Some(None)` for all, and
+    /// `None` if the owner has a list, but it cannot be read.
+    async fn only(&self) -> Option<Option<Vec<SubjectId>>> {
+        let Some(approval) = &self.approval else {
+            let own = &self.brand.servers;
+            return Some((!own.is_empty()).then(|| own.clone()));
+        };
+        let list = approval.lock().await.list().await?;
+        Some(Some(list.servers.iter().copied().map(SubjectId).collect()))
     }
 
     /// For a server or a whole project.
@@ -837,6 +879,7 @@ impl Engine {
             server,
             client: client.zip(file.as_deref()),
             others: others.collect(),
+            approved: self.approval.is_some().then(|| self.data.join(APPROVED)),
         };
         let ready = play::prepare(&self.brand, &places, &wish)?;
         let prepared = match ready {

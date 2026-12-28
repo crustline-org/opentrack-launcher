@@ -14,6 +14,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use opentrack_launcher_engine::{Code, Engine, Fit, List, Settings, Stage};
+use p256::ecdsa::signature::Signer as _;
+use p256::ecdsa::{Signature, SigningKey};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -266,6 +268,44 @@ async fn a_new_player_finds_a_server_and_plays_there_later_without_a_hub() {
         .unwrap_err();
     assert_eq!(error.code, Code::Unreachable);
     assert_eq!(engine.ping(&world.server).await.unwrap(), None);
+}
+
+/// A list as `crust-release approve` makes it, and the key for it.
+fn approved(version: u64, server: &str) -> (String, String) {
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
+    let signed = json!({
+        "network": NETWORK, "version": version, "servers": [{ "id": server, "name": "One" }],
+    });
+    let signed = signed.to_string();
+    let message = format!("opentrack approved servers v1\n{signed}");
+    let signature: Signature = key.sign(message.as_bytes());
+    let file = json!({ "signed": signed, "signature": hex::encode(signature.to_der()) });
+    let key = key.verifying_key().to_encoded_point(true);
+    (file.to_string(), hex::encode(key))
+}
+
+#[tokio::test]
+#[ignore = "needs CRUSTLINE_PROGRAMS"]
+async fn only_approved_servers_are_shown() {
+    let world = World::start("true");
+    wait_for_servers(&world.engine()).await;
+    let folder = world.launcher.path().join("brand");
+    let brand = fs::read(folder.join("brand.json")).unwrap();
+    let mut brand: Value = serde_json::from_slice(&brand).unwrap();
+    let (other, key) = approved(1, &"07".repeat(32));
+    brand["approved"] = json!({ "from": [], "keys": [key], "file": "approved.json" });
+    world.brand(&brand);
+
+    let list = world.engine().servers().await.unwrap();
+    assert!(list.servers.is_empty() && list.problem.is_some());
+
+    fs::write(folder.join("approved.json"), other).unwrap();
+    let list = world.engine().servers().await.unwrap();
+    assert!(list.servers.is_empty() && list.problem.is_none());
+
+    fs::write(folder.join("approved.json"), approved(2, &world.server).0).unwrap();
+    let list = world.engine().servers().await.unwrap();
+    assert_eq!(list.servers[0].id, world.server);
 }
 
 #[tokio::test]

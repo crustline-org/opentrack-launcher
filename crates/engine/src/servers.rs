@@ -85,9 +85,11 @@ pub enum Fit {
     Unknown,
 }
 
-/// Puts what the Hubs returned and what is saved into one list.
+/// Puts what the Hubs returned and what is saved into one list. With `only`, it has
+/// nothing but these, in this order.
 pub fn list(
     brand: &Brand,
+    only: Option<&[SubjectId]>,
     setup: &Setup,
     profile: Option<&Profile>,
     history: &History,
@@ -95,7 +97,7 @@ pub fn list(
 ) -> Vec<Server> {
     let games = brand.game.ids();
     let is_wanted = |id: SubjectId, game: &str| {
-        games.contains(&game) && (brand.servers.is_empty() || brand.servers.contains(&id))
+        games.contains(&game) && only.is_none_or(|only| only.contains(&id))
     };
     let mut servers = BTreeMap::new();
     for (id, saved) in profile.iter().flat_map(|profile| profile.servers()) {
@@ -115,7 +117,7 @@ pub fn list(
     // The owner's order, and otherwise the servers where people are. A saved
     // server that no Hub lists comes last.
     servers.sort_by_key(|(id, server)| {
-        let place = brand.servers.iter().position(|wanted| wanted.0 == *id);
+        let place = only.and_then(|only| only.iter().position(|wanted| wanted.0 == *id));
         let players = server.players.map_or((1, 0), |players| (0, players));
         (place, players.0, std::cmp::Reverse(players.1))
     });

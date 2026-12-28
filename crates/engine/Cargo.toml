@@ -22,6 +22,7 @@ crustline-net.workspace = true
 ed25519-dalek = "3.0.0"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 hex = "0.4.3"
+opentrack-approved = { path = "../approved" }
 reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "rustls"] }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
@@ -46,5 +47,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
