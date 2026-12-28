@@ -18,6 +18,8 @@ export interface Context {
   readonly entries: Entry[];
   go(page: Page): void;
   play(goal: Goal): void;
+  /** Offers these modules for download. */
+  offer(names: string[]): void;
   /** Reads the servers again. */
   refresh(): Promise<void>;
   /** Saves a part of the settings, and fails with a `Problem`. */

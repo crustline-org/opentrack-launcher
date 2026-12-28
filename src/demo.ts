@@ -14,6 +14,8 @@
 //   ?wrongfolder   the module is not in the folder that the player chooses
 //   ?state=empty   no server is online
 //   ?state=offline no Hub answers
+//   ?download      the module has to be downloaded, =fails, or there is an =update
+//   ?offer         missing modules are offered at the start, with ?nomodule all
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -129,9 +131,14 @@ export function demo(options: URLSearchParams): Engine {
       layer: null,
       added_layers: [],
       clients: {},
+      offered: options.has("offer") ? [] : GAMES.map(({ name }) => name),
       phrase_saved: options.has("player"),
     },
   };
+  let isDownloaded = !options.has("download") || options.get("download") === "update";
+  let isUpdated = false;
+  let isStopped = false;
+  const downloaded: Record<string, string> = {};
   let wasSearched = !options.has("search");
   const after = async <T>(value: T, delay = DELAY): Promise<T> => {
     await new Promise((resolve) => setTimeout(resolve, delay));
@@ -152,7 +159,7 @@ export function demo(options: URLSearchParams): Engine {
         has_own_servers: false,
         asks_for_game: true,
         uses_layers: !options.has("plain"),
-        clients: options.has("plain") ? [] : GAMES.map(({ name, game }) => ({ name, game })),
+        clients: options.has("plain") ? [] : GAMES.map((client) => ({ name: client.name, game: client.game, has_download: "download" in client })),
         has_history: !options.has("plain"),
         starts_alone: !options.has("plain"),
       };
@@ -220,6 +227,7 @@ export function demo(options: URLSearchParams): Engine {
     play: async (_, __, acceptUnknown, onStage) => {
       onStage("signing_in");
       await after(null, 900);
+      if (!isDownloaded) throw { code: "client_to_download", detail: "FasterMP" } satisfies Problem;
       const code = options.get("play");
       if (code && !(code === "unknown_fit" && acceptUnknown)) {
         throw { code, detail: "you are banned from this server for another 7 days: Speed hack" } satisfies Problem;
@@ -228,6 +236,33 @@ export function demo(options: URLSearchParams): Engine {
       await after(null, 900);
       onStage("running");
       await after(null, 2000);
+    },
+    offer: (_, client) => {
+      const isArchive = client === "ReVIved-MP";
+      const size = isArchive ? 199_939_066 : 47_953_408;
+      return after({ name: client ?? "FasterMP", version: isArchive ? "0.1.463" : "214", site: "example.org", size, is_signed: !isArchive });
+    },
+    update: () => {
+      const isNew = options.get("download") === "update" && !isUpdated;
+      return after(isNew ? { name: "AmericasM", version: "6.4.0", site: "example.org", size: 37_974_610, is_signed: true } : null);
+    },
+    download: async (_, client, onProgress) => {
+      const total = 47_953_408;
+      isStopped = false;
+      for (let part = 0; part <= 40; part++) {
+        if (isStopped || (part > 20 && options.get("download") === "fails")) {
+          throw { code: "download_failed", detail: "the connection was closed" } satisfies Problem;
+        }
+        onProgress({ done: (total * part) / 40, total });
+        await after(null, 100);
+      }
+      [isDownloaded, isUpdated] = [true, true];
+      const file = `C:\\Users\\Alex\\modules\\${client ?? "214"}\\module.dll`;
+      if (client) downloaded[client] = file;
+      return file;
+    },
+    stopDownload: async () => {
+      isStopped = true;
     },
     installed: async (search) => {
       wasSearched ||= search;
@@ -254,14 +289,14 @@ export function demo(options: URLSearchParams): Engine {
         const isThere = !options.has("nomodule") && index < 3 && wasSearched;
         const found = isThere ? [`D:\\Games\\${name}\\module.dll`] : [];
         if (index === 0 && isThere) found.push("C:\\Users\\Alex\\Downloads\\Sawgrass\\module.dll");
-        const file = chosenFile(name);
+        const file = chosenFile(name) ?? downloaded[name] ?? null;
         return file === null ? found : [file, ...found.filter((other) => other !== file)];
       };
       const hasGame = !options.has("nogame");
       const installed: Installed = {
         games: hasGame ? games.map((game, index) => ({ ...game, is_chosen: folder ? game.directory === folder : index === 0 })) : [],
         layers: !options.has("plain") ? layers.map((layer) => ({ ...layer, is_chosen: layer.program === chosen })) : [],
-        clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index) })),
+        clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index), is_downloaded: files(name, index)[0]?.includes("\\modules\\") ?? false })),
         is_complete: wasSearched,
       };
       return after(installed, search ? 3000 : DELAY);
