@@ -101,11 +101,13 @@ const call = (command, args = "{}") =>
 const INSTALL = "{ onProgress: `__CHANNEL__:${window.__TAURI_INTERNALS__.transformCallback(() => {})}` }";
 
 latest = JSON.stringify({ ...right, version: before });
-check((await call("new_launcher")).value === null, "the same version is no update");
+const same = await call("new_launcher");
+check(same.value === null, `the same version is no update: ${JSON.stringify(same)}`);
 
 // The site claims more than the owner has signed.
 latest = JSON.stringify({ ...right, version: "100.0.0" });
-check((await call("new_launcher")).value?.version === "100.0.0", "a newer version is found");
+const claimed = await call("new_launcher");
+check(claimed.value?.version === "100.0.0", `a newer version is found: ${JSON.stringify(claimed)}`);
 const refused = await call("install_launcher", INSTALL);
 check(refused.problem?.code === "update_failed", `another version than the signed one is refused: ${refused.problem?.detail}`);
 check(installed() === before, "nothing was installed");
