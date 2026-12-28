@@ -51,7 +51,13 @@
             "game": "tech.americasm",
             "file": "americasm.asi",
             "with": ["americasm-signatures.toml"],
-            "arguments": ["--americasm"]
+            "arguments": ["--americasm"],
+            "download": {
+              "kind": "americasm",
+              "from": "https://git.gtahub.st/Vonsek/AmericasM",
+              "key": "dbcc7b2b3a2d5cda645c04c7f73132f406e714e7910f0a7185c89ea4bbc7ffea",
+              "oldest": "6.0.0"
+            }
           },
           {
             "name": "ReVIved-MP",

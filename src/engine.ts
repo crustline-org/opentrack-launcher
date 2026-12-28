@@ -134,7 +134,8 @@ export type Stage = "signing_in" | "starting" | "running";
 /** A module that the launcher can download. */
 export interface Offer {
   name: string;
-  build: number;
+  /** Such as `214` or `6.4.0`. */
+  version: string;
   /** The site of its authors. */
   site: string;
   /** In bytes, if the site says so. */
@@ -187,6 +188,8 @@ export interface Engine {
   ): Promise<void>;
   /** What `download` would bring, after `play` has failed with `client_to_download`. */
   offer(server: string | null, client: string | null): Promise<Offer>;
+  /** A newer version of a module that was downloaded before, or `null`. */
+  update(server: string | null, client: string | null): Promise<Offer | null>;
   /** Only after the player has agreed. */
   download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<void>;
   stopDownload(): Promise<void>;
@@ -215,6 +218,7 @@ const real: Engine = {
   play: (server, client, acceptUnknown, onStage) =>
     invoke("play", { server, client, acceptUnknown, onStage: new Channel(onStage) }),
   offer: (server, client) => invoke("offer", { server, client }),
+  update: (server, client) => invoke("update", { server, client }),
   download: (server, client, onProgress) =>
     invoke("download", { server, client, onProgress: new Channel(onProgress) }),
   stopDownload: () => invoke("stop_download"),

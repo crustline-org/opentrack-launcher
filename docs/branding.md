@@ -173,13 +173,14 @@ If the module is not on the computer, the launcher offers to download it when th
 
 | Field | Meaning |
 |---|---|
-| `kind` | How the authors publish their files. So far, there is only `fastermp` |
-| `from` | The folder on their site, over HTTPS |
+| `kind` | How the authors publish their files. `fastermp` or `americasm` |
+| `from` | Over HTTPS. For `fastermp`, the folder with `update.json`. For `americasm`, the repository with the releases, such as `https://git.gtahub.st/Vonsek/AmericasM` |
 | `key` | Their public key. The launcher uses only files that they have signed with it |
-| `oldest` | The oldest build that a server can ask for, because old ones have known mistakes |
+| `oldest` | The oldest version that a server can ask for, because old ones have known mistakes. A number for `fastermp`, and three such as `"6.0.0"` for `americasm` |
 
-- **No server and no Hub can name an address or a key.** Both come only from your brand. A server can say in its announcement which build it needs, as the `component` of its [`compat`](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-core/src/compat.rs): with the `name` of the module, and build 214 as version `214.0.0`. Without a `max`, or without any of it, the player gets the newest build.
-- **Each build has its own folder** in the data of the launcher, below `modules`, so servers with different builds do not disturb each other. A build stays there until somebody deletes its folder.
+- **No server and no Hub can name an address or a key.** Both come only from your brand. A server can say in its announcement which version it needs, as the `component` of its [`compat`](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-core/src/compat.rs): with the `name` of the module, and build 214 of FasterMP as version `214.0.0`. Without a `max`, or without any of it, the player gets the newest version.
+- **Each version has its own folder** in the data of the launcher, below `modules`, so servers with different versions do not disturb each other. A version stays there until somebody deletes its folder.
+- **Updates.** FasterMP updates itself. For AmericasM, the launcher looks before each start whether there is a newer version, and the player can also play without it.
 - **A copy of the player's own comes first.** The launcher neither changes nor checks it.
 
 The starter gets these arguments, then your own, then `--report --` and the command of the layer:

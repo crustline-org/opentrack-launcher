@@ -17,7 +17,7 @@ use crustline_net::outgoing::AddressRange;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use url::Url;
 
-use crate::downloads::{self, Source};
+use crate::downloads::Source;
 use crate::game::{Wanted, file_in, join};
 use crate::layers::{Environment, Preset};
 
@@ -381,7 +381,7 @@ impl Brand {
                         );
                         if let Some(download) = &client.download {
                             download.check()?;
-                            check_downloaded(client)?;
+                            check_downloaded(client, download)?;
                         }
                     }
                 }
@@ -453,7 +453,8 @@ impl Brand {
 
 /// The files have the names that the authors gave them, and the game names the
 /// folder with the downloads.
-fn check_downloaded(client: &Client) -> Result<()> {
+fn check_downloaded(client: &Client, download: &Source) -> Result<()> {
+    let [library, other] = download.files();
     let is_plain = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-');
     ensure!(
         client.game.bytes().all(is_plain)
@@ -463,11 +464,8 @@ fn check_downloaded(client: &Client) -> Result<()> {
         client.game
     );
     ensure!(
-        client.file == Path::new(downloads::LIBRARY)
-            && client
-                .with
-                .iter()
-                .all(|file| file == Path::new(downloads::HOST))
+        client.file == Path::new(library)
+            && client.with.iter().all(|file| file == Path::new(other))
             && client.modules.is_none(),
         "the client {:?} has other files than its download",
         client.name

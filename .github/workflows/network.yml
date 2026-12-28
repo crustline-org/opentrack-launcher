@@ -1,5 +1,6 @@
-# Asks the Hubs in brand/brand.json for their servers, as a player would.
-# By hand only, because the Hubs do not belong to the code.
+# Asks the Hubs in brand/brand.json for their servers and downloads the modules
+# from the sites of their authors, as a player would.
+# By hand only, because neither of them belongs to the code.
 name: Network
 
 on:
@@ -18,3 +19,13 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
       - run: cargo run --locked -p opentrack-launcher-engine --example servers
+
+  downloads:
+    name: Downloads of modules
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo run --locked -p opentrack-launcher-engine --example downloads

@@ -1,11 +1,11 @@
 //! Modules that the launcher can download from the site of their authors.
 //!
 //! The address and the key of the authors come from the brand, never from a
-//! server or a Hub: a server only says which build it needs. The authors sign
-//! which files belong to a build, and nothing is used before that is checked.
+//! server or a Hub: a server only says which version it needs. The authors sign
+//! which files belong to a version, and nothing is used before that is checked.
 //!
-//! Each build has a folder of its own. The signed manifest is written last, so
-//! a folder without one is not complete.
+//! Each version has a folder of its own. The signatures are written last, so a
+//! folder without them is not complete.
 
 use std::cmp::Reverse;
 use std::fs;
@@ -15,36 +15,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use crustline_core::compat::Descriptor;
-use ed25519_dalek::{Signature, VerifyingKey};
+use crustline_core::compat::{Descriptor, Version};
+use ed25519_dalek::VerifyingKey;
 use reqwest::{Client, Response, redirect};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
+mod americasm;
+mod fastermp;
+
 const CONNECT: Duration = Duration::from_secs(20);
 /// Between two pieces. A slow line may take long for the whole file.
 const STALL: Duration = Duration::from_secs(30);
-/// Of a manifest or a signature, as FasterMP has it.
+/// Of a manifest or a signature.
 const MAX_TEXT: usize = 4096;
-/// Of a library, as FasterMP has it.
+/// Of a library. FasterMP has the same limit.
 const MAX_LIBRARY: u64 = 64 * 1024 * 1024;
 /// How often the player hears about the progress, in bytes.
 const STEP: u64 = 512 * 1024;
 
-const MANIFEST: &str = "update.json";
-const SIGNATURE: &str = "update.sig";
-/// The files of FasterMP, on its site and in the folder.
-pub const LIBRARY: &str = "sixm.dll";
-pub const HOST: &str = "sixm_host.dll";
-/// FasterMP stays on the build in this file instead of updating itself. The
-/// note holds for three days, so it is written again before each start.
-const PIN: &str = "sixm-server-build.txt";
-
 /// Where a module comes from. Each multiplayer publishes its files in a way of
 /// its own.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub enum Source {
     #[serde(rename = "fastermp")]
     FasterMp {
@@ -57,20 +51,30 @@ pub enum Source {
         #[serde(default)]
         oldest: u32,
     },
+    #[serde(rename = "americasm")]
+    AmericasM {
+        /// The repository with the releases.
+        from: Url,
+        #[serde(deserialize_with = "key")]
+        key: VerifyingKey,
+        #[serde(default = "first")]
+        oldest: Version,
+    },
 }
 
-/// Which builds a server lets in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Which versions a server lets in. Build N of FasterMP is the version N.0.0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Needed {
-    min: u32,
-    max: Option<u32>,
+    min: Version,
+    max: Option<Version>,
 }
 
 /// What the player decides about.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Offer {
     pub name: String,
-    pub build: u32,
+    /// As the authors write it, such as `214` or `6.4.0`.
+    pub version: String,
     /// The site it comes from.
     pub site: String,
     /// In bytes, if the site says so.
@@ -84,146 +88,184 @@ pub struct Progress {
     pub total: Option<u64>,
 }
 
-/// What the authors have signed. Other fields are about their servers.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct Manifest {
-    build: u32,
-    sha256: String,
-    /// Missing in some older ones.
-    host_sha256: Option<String>,
-}
-
-/// As it was signed, byte for byte.
-struct Signed {
-    manifest: Manifest,
-    text: Vec<u8>,
-    signature: Vec<u8>,
-}
-
-/// One build on the site.
+/// One version on the site.
 pub struct Release {
-    build: Signed,
-    /// The site has only the newest one, and older builds work with it: they
-    /// leave a host alone that is newer than their own.
-    host: String,
-    library_url: Url,
-    host_url: Url,
+    pub version: Version,
+    files: Vec<Remote>,
+    /// What the authors have signed, byte for byte, with the names in the
+    /// folder.
+    proofs: Vec<(String, Vec<u8>)>,
     client: Client,
 }
 
-/// The builds of one module that were downloaded.
+/// A file that is only used if it is the one that the authors have signed.
+struct Remote {
+    name: &'static str,
+    url: Url,
+    hash: Hash,
+    /// If the list of releases says so.
+    size: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hash {
+    Sha256([u8; 32]),
+    Blake3([u8; 32]),
+}
+
+/// Computes either of them, piece by piece.
+enum Hasher {
+    Sha256(Sha256),
+    Blake3(Box<blake3::Hasher>),
+}
+
+/// The versions of one module that were downloaded.
 pub struct Store<'a> {
     pub folder: PathBuf,
     pub source: &'a Source,
 }
 
+impl Default for Needed {
+    fn default() -> Self {
+        Self {
+            min: first(),
+            max: None,
+        }
+    }
+}
+
 impl Needed {
-    /// `name` is that of the module. Its build N has the version N.0.0.
+    /// `name` is that of the module.
     pub fn of(compat: Option<&Descriptor>, name: &str) -> Self {
         let component = compat.and_then(|compat| compat.component.as_ref());
         let component = component.filter(|component| component.name == name);
         component.map_or_else(Self::default, |component| Self {
-            min: component.min.0,
-            max: component.max.map(|max| max.0),
+            min: component.min,
+            max: component.max,
         })
     }
 
-    fn has(&self, build: u32) -> bool {
-        build >= self.min && self.max.is_none_or(|max| build <= max)
+    /// Any version will do.
+    pub fn is_open(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn has(&self, version: Version) -> bool {
+        version >= self.min && self.max.is_none_or(|max| version <= max)
     }
 }
 
-impl Signed {
-    fn check(text: Vec<u8>, signature: Vec<u8>, key: &VerifyingKey) -> Result<Self> {
-        let mut bytes = [0; 64];
-        hex::decode_to_slice(signature.trim_ascii(), &mut bytes)
-            .context("the signature has another form")?;
-        key.verify_strict(&text, &Signature::from_bytes(&bytes))
-            .context("the authors have not signed this")?;
-        let manifest = serde_json::from_slice(&text).context("the manifest has another form")?;
-        Ok(Self {
-            manifest,
-            text,
-            signature,
-        })
+impl Hash {
+    fn start(self) -> Hasher {
+        match self {
+            Self::Sha256(_) => Hasher::Sha256(Sha256::new()),
+            Self::Blake3(_) => Hasher::Blake3(Box::default()),
+        }
+    }
+}
+
+impl Hasher {
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Sha256(hasher) => hasher.update(bytes),
+            Self::Blake3(hasher) => {
+                hasher.update(bytes);
+            }
+        }
+    }
+
+    fn finish(self) -> Hash {
+        match self {
+            Self::Sha256(hasher) => Hash::Sha256(hasher.finalize().into()),
+            Self::Blake3(hasher) => Hash::Blake3(hasher.finalize().into()),
+        }
     }
 }
 
 impl Source {
     /// In the brand.
     pub fn check(&self) -> Result<()> {
-        let Self::FasterMp { from, .. } = self;
         ensure!(
-            from.scheme() == "https" || is_local(from),
+            self.from().scheme() == "https" || is_local(self.from()),
             "the download does not start with https://"
         );
         Ok(())
     }
 
+    /// The first one goes into the game, and the others have to be beside it.
+    pub fn files(&self) -> [&'static str; 2] {
+        match self {
+            Self::FasterMp { .. } => fastermp::FILES,
+            Self::AmericasM { .. } => americasm::FILES,
+        }
+    }
+
     /// Looks what is on the site, and downloads no library.
     pub async fn find(&self, needed: Needed) -> Result<Release> {
-        let Self::FasterMp { from, key, oldest } = self;
-        let client = Client::builder()
-            .https_only(!is_local(from))
-            .redirect(redirect::Policy::none())
-            .connect_timeout(CONNECT)
-            .read_timeout(STALL)
-            // Otherwise the size of the files is not known.
-            .no_gzip()
-            .build()?;
-        let signed = async |parts: &[&str]| {
-            let folder = below(from, parts)?;
-            let text = small(&client, below(&folder, &[MANIFEST])?).await?;
-            let signature = small(&client, below(&folder, &[SIGNATURE])?).await?;
-            anyhow::Ok((Signed::check(text, signature, key)?, folder))
+        let release = match self {
+            Self::FasterMp { from, key, oldest } => {
+                fastermp::find(from, key, *oldest, needed).await
+            }
+            Self::AmericasM { from, key, oldest } => {
+                americasm::find(from, key, *oldest, needed).await
+            }
         };
-        let (newest, top) = signed(&[]).await?;
-        let host = newest.manifest.host_sha256.clone();
-        let host = host.context("the newest build names no host")?;
-        let wanted = needed.max.unwrap_or(newest.manifest.build);
+        let release = release?;
         ensure!(
-            wanted >= *oldest,
-            "the server needs build {wanted}, which is too old to be safe"
+            needed.has(release.version),
+            "the server needs another version than {}, which is the best one on the site",
+            self.label(release.version)
         );
-        let (build, folder) = if wanted >= newest.manifest.build {
-            (newest, top.clone())
-        } else {
-            let (build, folder) = signed(&["builds", &wanted.to_string()]).await?;
-            ensure!(build.manifest.build == wanted, "this is another build");
-            (build, folder)
-        };
-        let number = build.manifest.build;
-        ensure!(
-            needed.has(number),
-            "the server needs a newer build than {number}, which is the newest one"
-        );
-        Ok(Release {
-            build,
-            host,
-            library_url: below(&folder, &[LIBRARY])?,
-            host_url: below(&top, &[HOST])?,
-            client,
-        })
+        Ok(release)
+    }
+
+    /// Whether the module gets its own updates while the game runs.
+    pub fn updates_itself(&self) -> bool {
+        matches!(self, Self::FasterMp { .. })
+    }
+
+    /// As the authors write it. It also names the folder.
+    pub fn label(&self, version: Version) -> String {
+        match self {
+            Self::FasterMp { .. } => version.0.to_string(),
+            Self::AmericasM { .. } => version.to_string(),
+        }
     }
 
     pub fn site(&self) -> &str {
-        let Self::FasterMp { from, .. } = self;
-        from.host_str().unwrap_or_default()
+        self.from().host_str().unwrap_or_default()
+    }
+
+    fn from(&self) -> &Url {
+        match self {
+            Self::FasterMp { from, .. } | Self::AmericasM { from, .. } => from,
+        }
+    }
+
+    /// The version in this folder and the hash of its first file, if the authors
+    /// have signed them.
+    fn proven(&self, folder: &Path) -> Option<(Version, Hash)> {
+        let read = |file: &str| fs::read(folder.join(file)).ok();
+        match self {
+            Self::FasterMp { key, .. } => fastermp::proven(read, key),
+            Self::AmericasM { key, .. } => americasm::proven(read, key),
+        }
     }
 }
 
 impl Release {
-    pub fn number(&self) -> u32 {
-        self.build.manifest.build
-    }
-
     pub async fn size(&self) -> Option<u64> {
         let mut sum = 0;
-        for url in [&self.library_url, &self.host_url] {
-            let answer = self.client.head(url.clone()).send().await.ok()?;
-            let answer = answer.error_for_status().ok()?;
-            let length = answer.headers().get(reqwest::header::CONTENT_LENGTH)?;
-            sum += length.to_str().ok()?.parse::<u64>().ok()?;
+        for file in &self.files {
+            sum += match file.size {
+                Some(size) => size,
+                None => {
+                    let answer = self.client.head(file.url.clone()).send().await.ok()?;
+                    let answer = answer.error_for_status().ok()?;
+                    let length = answer.headers().get(reqwest::header::CONTENT_LENGTH)?;
+                    length.to_str().ok()?.parse::<u64>().ok()?
+                }
+            };
         }
         Some(sum)
     }
@@ -231,16 +273,16 @@ impl Release {
     /// Fetches one file and checks it. `done` counts the bytes of all files.
     async fn fetch(
         &self,
-        url: &Url,
-        sha256: &str,
+        remote: &Remote,
         file: &Path,
         done: &mut u64,
         report: &mut impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
+        let url = &remote.url;
         let mut answer = get(&self.client, url).await?;
         let mut target =
             fs::File::create(file).with_context(|| format!("cannot write {}", file.display()))?;
-        let (mut hash, mut length) = (Sha256::new(), 0);
+        let (mut hash, mut length) = (remote.hash.start(), 0);
         while let Some(chunk) = answer.chunk().await? {
             length += chunk.len() as u64;
             ensure!(length <= MAX_LIBRARY, "{url} is too large");
@@ -253,7 +295,7 @@ impl Release {
         }
         target.sync_all()?;
         ensure!(
-            hex::encode(hash.finalize()).eq_ignore_ascii_case(sha256),
+            hash.finish() == remote.hash,
             "{url} is not the file that the authors have signed"
         );
         Ok(())
@@ -262,82 +304,82 @@ impl Release {
 
 impl Store<'_> {
     /// Complete ones, the newest first, with their folders.
-    fn builds(&self) -> Vec<(u32, PathBuf)> {
+    fn versions(&self) -> Vec<(Version, PathBuf)> {
         let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
-        let mut builds: Vec<_> = entries
-            .filter_map(|entry| Some((entry.file_name().to_str()?.parse().ok()?, entry.path())))
-            .filter(|(build, folder)| {
-                self.manifest(folder)
-                    .is_some_and(|manifest| manifest.build == *build)
-                    && [LIBRARY, HOST]
-                        .iter()
-                        .all(|file| folder.join(file).is_file())
+        let mut versions: Vec<_> = entries
+            .filter_map(|entry| {
+                let folder = entry.path();
+                let (version, _) = self.source.proven(&folder)?;
+                let is_own = entry.file_name().to_str()? == self.source.label(version);
+                let mut files = self.source.files().into_iter();
+                let is_whole = files.all(|file| folder.join(file).is_file());
+                (is_own && is_whole).then_some((version, folder))
             })
             .collect();
-        builds.sort_by_key(|(build, _)| Reverse(*build));
-        builds
-    }
-
-    fn manifest(&self, folder: &Path) -> Option<Manifest> {
-        let Source::FasterMp { key, .. } = self.source;
-        let read = |file| fs::read(folder.join(file)).ok();
-        let signed = Signed::check(read(MANIFEST)?, read(SIGNATURE)?, key);
-        Some(signed.ok()?.manifest)
+        versions.sort_by_key(|(version, _)| Reverse(*version));
+        versions
     }
 
     pub fn files(&self) -> Vec<PathBuf> {
-        let builds = self.builds().into_iter();
-        builds.map(|(_, folder)| folder.join(LIBRARY)).collect()
+        let [library, _] = self.source.files();
+        let versions = self.versions().into_iter();
+        versions.map(|(_, folder)| folder.join(library)).collect()
     }
 
-    /// The build for a server, ready to start. `None` if it has to be
+    /// The newest one that was downloaded.
+    pub fn newest(&self) -> Option<Version> {
+        self.versions().first().map(|(version, _)| *version)
+    }
+
+    /// The version for a server, ready to start. `None` if it has to be
     /// downloaded first. `chosen` is the file that the player wants, if the
     /// server takes it.
     pub fn take(&self, needed: Needed, chosen: Option<&Path>) -> Result<Option<PathBuf>> {
-        let mut builds = self.builds();
+        let mut versions = self.versions();
         let chosen = chosen.and_then(Path::parent);
-        builds.sort_by_key(|(_, folder)| Some(folder.as_path()) != chosen);
-        let fitting = builds.into_iter();
-        let mut fitting = fitting.filter(|(build, _)| needed.has(*build));
-        let Some((build, folder)) = (match needed.max {
-            None => fitting.next(),
-            // FasterMP may have changed itself to another build since then.
-            Some(_) => fitting.find(|(_, folder)| self.is_unchanged(folder)),
-        }) else {
+        versions.sort_by_key(|(_, folder)| Some(folder.as_path()) != chosen);
+        let mut fitting = versions.into_iter();
+        // A module may have changed itself to another version since then.
+        let found = fitting.find(|(version, folder)| {
+            needed.has(*version) && (needed.max.is_none() || self.is_unchanged(folder))
+        });
+        let Some((version, folder)) = found else {
             return Ok(None);
         };
-        let pin = folder.join(PIN);
-        if needed.max.is_some() {
-            fs::write(&pin, format!("{build}\n"))
-                .with_context(|| format!("cannot write {}", pin.display()))?;
-        } else if pin.exists() {
-            fs::remove_file(&pin).with_context(|| format!("cannot remove {}", pin.display()))?;
+        if let Source::FasterMp { .. } = self.source {
+            fastermp::pin(&folder, needed.max.map(|_| version.0))?;
         }
-        Ok(Some(folder.join(LIBRARY)))
+        let [library, _] = self.source.files();
+        Ok(Some(folder.join(library)))
     }
 
     fn is_unchanged(&self, folder: &Path) -> bool {
-        let signed = self.manifest(folder).map(|manifest| manifest.sha256);
-        let file = fs::read(folder.join(LIBRARY)).ok();
-        signed.zip(file).is_some_and(|(signed, file)| {
-            hex::encode(Sha256::digest(&file)).eq_ignore_ascii_case(&signed)
+        let [library, _] = self.source.files();
+        let file = fs::read(folder.join(library)).ok();
+        let signed = self.source.proven(folder);
+        signed.zip(file).is_some_and(|((_, signed), file)| {
+            let mut hash = signed.start();
+            hash.update(&file);
+            hash.finish() == signed
         })
     }
 
-    /// Downloads a build. `stop` ends it early.
+    /// Downloads a version. `stop` ends it early.
     pub async fn put(
         &self,
         release: &Release,
         stop: &AtomicBool,
         on_progress: impl Fn(Progress),
     ) -> Result<()> {
-        let folder = self.folder.join(release.number().to_string());
+        let folder = self.folder.join(self.source.label(release.version));
         fs::create_dir_all(&folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
-        let manifest = folder.join(MANIFEST);
-        if manifest.exists() {
-            fs::remove_file(&manifest)
-                .with_context(|| format!("cannot remove {}", manifest.display()))?;
+        for (name, _) in &release.proofs {
+            let proof = folder.join(name);
+            if proof.exists() {
+                fs::remove_file(&proof)
+                    .with_context(|| format!("cannot remove {}", proof.display()))?;
+            }
         }
         let total = release.size().await;
         on_progress(Progress { done: 0, total });
@@ -353,27 +395,49 @@ impl Store<'_> {
             Ok(())
         };
         let mut done = 0;
-        let parts = [
-            (
-                &release.library_url,
-                &release.build.manifest.sha256,
-                LIBRARY,
-            ),
-            (&release.host_url, &release.host, HOST),
-        ];
-        for (url, sha256, name) in parts {
-            let file = folder.join(name);
-            let fetched = release.fetch(url, sha256, &file, &mut done, &mut report);
+        for remote in &release.files {
+            let file = folder.join(remote.name);
+            let fetched = release.fetch(remote, &file, &mut done, &mut report);
             if let Err(error) = fetched.await {
                 // Nothing that is not checked stays where the game could find it.
                 let _ = fs::remove_file(&file);
                 return Err(error);
             }
         }
-        fs::write(folder.join(SIGNATURE), &release.build.signature)?;
-        fs::write(&manifest, &release.build.text)?;
+        for (name, text) in &release.proofs {
+            let proof = folder.join(name);
+            fs::write(&proof, text).with_context(|| format!("cannot write {}", proof.display()))?;
+        }
         Ok(())
     }
+}
+
+fn first() -> Version {
+    Version(0, 0, 0)
+}
+
+/// `hops` is how many times the site may send us on. The signature counts, and
+/// not where a file lies.
+fn client(from: &Url, hops: usize) -> Result<Client> {
+    let client = Client::builder()
+        .https_only(!is_local(from))
+        .redirect(match hops {
+            0 => redirect::Policy::none(),
+            hops => redirect::Policy::limited(hops),
+        })
+        .connect_timeout(CONNECT)
+        .read_timeout(STALL)
+        // Otherwise the size of the files is not known.
+        .no_gzip()
+        .build()?;
+    Ok(client)
+}
+
+fn hex_of<const N: usize>(text: impl AsRef<[u8]>) -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    hex::decode_to_slice(text.as_ref().trim_ascii(), &mut bytes)
+        .context("a signature or a hash has another form")?;
+    Ok(bytes)
 }
 
 /// Only for tests on this computer.
@@ -398,11 +462,11 @@ async fn get(client: &Client, url: &Url) -> Result<Response> {
     Ok(answer)
 }
 
-async fn small(client: &Client, url: Url) -> Result<Vec<u8>> {
+async fn small(client: &Client, url: Url, most: usize) -> Result<Vec<u8>> {
     let mut answer = get(client, &url).await?;
     let mut text = Vec::new();
     while let Some(chunk) = answer.chunk().await? {
-        ensure!(text.len() + chunk.len() <= MAX_TEXT, "{url} is too large");
+        ensure!(text.len() + chunk.len() <= most, "{url} is too large");
         text.extend_from_slice(&chunk);
     }
     Ok(text)
@@ -419,27 +483,21 @@ fn key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<VerifyingKey, D::Er
 }
 
 #[cfg(test)]
-mod tests {
-    use crustline_core::compat::{Component, Version};
+pub(crate) mod tests {
+    use crustline_core::compat::Component;
 
     use super::*;
     use crate::brand::Brand;
     use crate::site::{Site, library};
 
-    /// Published by FasterMP.
-    const REAL: &str = r#"{"build":200,"host_sha256":"e24e3fc7bf353195d1ca037fc806887f07387b90db08beb0b78e3434d37bce11","sha256":"7f24e49360cd6f3fdb7a8ab4afefdd0f4df1640300a67288cf3ab08e9959417e"}"#;
-    const REAL_SIGNATURE: &str = "dffa03e0d54a8ef0e55481f6d8e8c9beae37dd7157b55d4533282ecc474d6e71f7a88c4c64c4ac1a2b6bf77dea7c5e7972df306c3bbc6d58a9b6816f27129507";
-
-    #[test]
-    fn the_key_in_the_brand_is_that_of_fastermp() {
+    pub fn key_in_the_brand(name: &str) -> VerifyingKey {
         let brand = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
         let brand = Brand::read(&brand).unwrap();
         let mut clients = brand.game.start.clients().iter();
-        let source = clients.find_map(|client| client.download.as_ref());
-        let Source::FasterMp { key, .. } = source.unwrap();
-        let check = |text: &str| Signed::check(text.into(), REAL_SIGNATURE.into(), key);
-        assert_eq!(check(REAL).unwrap().manifest.build, 200);
-        assert!(check(&REAL.replace("200", "201")).is_err());
+        let client = clients.find(|client| client.name == name).unwrap();
+        match client.download.as_ref().unwrap() {
+            Source::FasterMp { key, .. } | Source::AmericasM { key, .. } => *key,
+        }
     }
 
     #[test]
@@ -455,10 +513,10 @@ mod tests {
         let exact = compat(Some(Version(212, 0, 0)));
         let needed = Needed::of(Some(&exact), "FasterMP");
         assert_eq!(
-            [209, 210, 212, 213].map(|build| needed.has(build)),
+            [209, 210, 212, 213].map(|build| needed.has(Version(build, 0, 0))),
             [false, true, true, false]
         );
-        assert!(Needed::of(Some(&compat(None)), "FasterMP").has(999));
+        assert!(Needed::of(Some(&compat(None)), "FasterMP").has(Version(999, 0, 0)));
         assert_eq!(Needed::of(Some(&exact), "Other"), Needed::default());
         assert_eq!(Needed::of(None, "FasterMP"), Needed::default());
     }
@@ -472,8 +530,8 @@ mod tests {
 
     fn exactly(build: u32) -> Needed {
         Needed {
-            min: build,
-            max: Some(build),
+            min: Version(build, 0, 0),
+            max: Some(Version(build, 0, 0)),
         }
     }
 
@@ -498,19 +556,19 @@ mod tests {
         let old = store.take(exactly(200), None).unwrap().unwrap();
         assert_eq!(read(&old), library(200));
         // The only one that the site has.
-        assert_eq!(read(&old.with_file_name(HOST)), "host 202");
-        assert_eq!(read(&old.with_file_name(PIN)), "200\n");
+        assert_eq!(read(&old.with_file_name("sixm_host.dll")), "host 202");
+        assert_eq!(read(&old.with_file_name("sixm-server-build.txt")), "200\n");
 
         // Nobody else needs this build, so FasterMP may leave it.
         assert_eq!(store.take(any, None).unwrap().as_ref(), Some(&old));
-        assert!(!old.with_file_name(PIN).exists());
+        assert!(!old.with_file_name("sixm-server-build.txt").exists());
         fs::write(&old, library(202)).unwrap();
         assert_eq!(store.take(exactly(200), None).unwrap(), None);
         download(&store, exactly(200)).await.unwrap();
         assert_eq!(read(&old), library(200));
 
         let newer = Needed {
-            min: 201,
+            min: Version(201, 0, 0),
             max: None,
         };
         assert_eq!(store.take(newer, None).unwrap(), None);
@@ -533,11 +591,11 @@ mod tests {
         };
         let problem = async |needed| format!("{:#}", download(&store, needed).await.unwrap_err());
         assert!(problem(exactly(199)).await.contains("too old"));
-        assert!(problem(exactly(203)).await.contains("newest one"));
+        assert!(problem(exactly(203)).await.contains("best one"));
 
         site.put("builds/201/sixm.dll", "something else");
         assert!(problem(exactly(201)).await.contains("have signed"));
-        assert!(!place.path().join("201").join(LIBRARY).exists());
+        assert!(!place.path().join("201").join("sixm.dll").exists());
         assert_eq!(store.take(exactly(201), None).unwrap(), None);
 
         let release = own.find(Needed::default()).await.unwrap();
@@ -551,14 +609,14 @@ mod tests {
             let files = site.files.lock().unwrap();
             String::from_utf8(files[&format!("/downloads/{file}")].clone()).unwrap()
         };
-        for file in [MANIFEST, SIGNATURE] {
+        for file in ["update.json", "update.sig"] {
             site.put(
                 &format!("builds/201/{file}"),
                 &text(&format!("builds/200/{file}")),
             );
         }
         assert!(problem(exactly(201)).await.contains("another build"));
-        site.put(MANIFEST, &"x".repeat(MAX_TEXT + 1));
+        site.put("update.json", &"x".repeat(MAX_TEXT + 1));
         assert!(problem(Needed::default()).await.contains("too large"));
 
         let site = Site::new();
@@ -566,5 +624,61 @@ mod tests {
         let stranger = source(&site, stranger);
         let error = stranger.find(Needed::default()).await.err().unwrap();
         assert!(error.to_string().contains("have not signed"));
+    }
+
+    #[tokio::test]
+    async fn a_release_of_americasm_is_chosen_from_the_list() {
+        let site = Site::new();
+        for version in ["6.3.1", "6.10.0", "6.4.0"] {
+            site.release(version);
+        }
+        let key = site.key();
+        let source = serde_json::json!({
+            "kind": "americasm", "from": site.repository, "key": key, "oldest": "6.0.0",
+        });
+        let source: Source = serde_json::from_value(source).unwrap();
+        let place = tempfile::tempdir().unwrap();
+        let store = Store {
+            folder: place.path().into(),
+            source: &source,
+        };
+        let read = |file: PathBuf| fs::read_to_string(file).unwrap();
+        let old = Version(6, 3, 1);
+        let exact = Needed {
+            min: old,
+            max: Some(old),
+        };
+        download(&store, exact).await.unwrap();
+        let file = store.take(exact, None).unwrap().unwrap();
+        assert!(file.ends_with("6.3.1/americasm.asi"));
+        assert_eq!(
+            read(file.with_file_name("americasm-signatures.toml")),
+            "toml 6.3.1"
+        );
+        assert_eq!(store.newest(), Some(old));
+
+        let release = source.find(Needed::default()).await.unwrap();
+        assert_eq!(release.version, Version(6, 10, 0));
+        assert_eq!(release.size().await, Some(10 + 11));
+        download(&store, Needed::default()).await.unwrap();
+        let newest = store.take(Needed::default(), None).unwrap().unwrap();
+        assert_eq!(read(newest), "asi 6.10.0");
+
+        // The list is not signed, and a file can be exchanged.
+        site.release("5.0.0");
+        let ancient = Needed {
+            min: first(),
+            max: Some(Version(5, 0, 0)),
+        };
+        assert!(source.find(ancient).await.is_err());
+        site.replace("files/6.4.0/americasm.asi", "asi 6.4.1");
+        let changed = Version(6, 4, 0);
+        let changed = Needed {
+            min: changed,
+            max: Some(changed),
+        };
+        let error = download(&store, changed).await.unwrap_err();
+        assert!(error.to_string().contains("have signed"));
+        assert_eq!(store.take(changed, None).unwrap(), None);
     }
 }

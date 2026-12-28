@@ -261,7 +261,10 @@ async fn a_module_that_is_not_there_is_downloaded() {
     let engine = computer.reopen();
     assert!(engine.look().clients[0].has_download);
     let offer = engine.offer(Some(SERVER), None).await.unwrap();
-    assert_eq!((offer.name.as_str(), offer.build), ("One", 202));
+    assert_eq!(
+        (offer.name.as_str(), offer.version.as_str()),
+        ("One", "202")
+    );
     assert_eq!((offer.site.as_str(), offer.size), ("127.0.0.1", Some(19)));
     let told = RefCell::new(Vec::new());
     let on_progress = |progress: Progress| told.borrow_mut().push(progress.done);
@@ -286,6 +289,40 @@ async fn a_module_that_is_not_there_is_downloaded() {
     site.files.lock().unwrap().clear();
     let failed = engine.offer(Some(SERVER), None).await.unwrap_err();
     assert_eq!(failed.code, Code::DownloadFailed);
+}
+
+#[tokio::test]
+async fn a_downloaded_module_gets_its_updates() {
+    let site = Site::new();
+    site.release("6.3.1");
+    let computer = Computer::new();
+    let mut brand = brand();
+    let client = &mut brand["game"]["start"]["starter"]["clients"][0];
+    client["file"] = json!("americasm.asi");
+    client["with"] = json!(["americasm-signatures.toml"]);
+    client["download"] = json!({ "kind": "americasm", "from": site.repository, "key": site.key() });
+    computer.write("brand/brand.json", &brand.to_string());
+    let engine = computer.engine().await;
+    // Playing asks for it, so there is nothing to update yet.
+    assert_eq!(engine.update(None, None).await, None);
+    engine.download(None, None, |_| {}).await.unwrap();
+    assert_eq!(engine.update(None, None).await, None);
+
+    site.release("6.4.0");
+    let update = engine.update(None, None).await.unwrap();
+    assert_eq!((update.version.as_str(), update.size), ("6.4.0", Some(19)));
+    // The old one can still be used.
+    let (_, played) = computer.play(None, "echo running").await;
+    played.unwrap();
+    engine.download(None, None, |_| {}).await.unwrap();
+    assert_eq!(engine.update(None, None).await, None);
+
+    // Nobody waits for a site that does not answer, or gets an update for a
+    // copy of their own.
+    site.release("6.5.0");
+    computer.write("americasm.asi", "");
+    computer.write("americasm-signatures.toml", "");
+    assert_eq!(engine.update(None, None).await, None);
 }
 
 /// What the starter heard about the other module.

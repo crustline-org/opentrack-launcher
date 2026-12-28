@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+blake3 = { version = "1", features = ["pure"] }
 crustline-chip.workspace = true
 crustline-client.workspace = true
 crustline-core.workspace = true

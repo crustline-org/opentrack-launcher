@@ -173,6 +173,17 @@ async fn offer(
     engine.offer(server.as_deref(), client.as_deref()).await
 }
 
+/// A newer version of a module that was downloaded before.
+#[tauri::command]
+async fn update(
+    launcher: State<'_, Launcher>,
+    server: Option<String>,
+    client: Option<String>,
+) -> Result<Option<Offer>> {
+    let engine = launcher.engine()?;
+    Ok(engine.update(server.as_deref(), client.as_deref()).await)
+}
+
 /// The page calls it only after the player has agreed. It names a server, and
 /// the address comes from the brand.
 #[tauri::command]
@@ -266,6 +277,7 @@ fn main() {
             ping,
             play,
             offer,
+            update,
             download,
             stop_download,
             choose_directory,

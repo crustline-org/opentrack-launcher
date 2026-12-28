@@ -194,20 +194,32 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     onPlayed();
   };
 
+  /** `isUpdate`: there is an older version, and the game can start with it. */
+  const question = (offer: Offer, isUpdate: boolean, acceptUnknown: boolean) => {
+    const about = { name: offer.name, version: offer.version, site: offer.site };
+    const size = offer.size === null ? [] : [t("download.size", { size: megabytes(offer.size) })];
+    const agree = button(t(isUpdate ? "update" : "download"), true, () => void download(offer, acceptUnknown));
+    body.replaceChildren(
+      el("p", {}, t(isUpdate ? "update.question" : "download.question", about)),
+      el("p", { class: "quote" }, [t("download.signed"), ...size].join(" ")),
+      el(
+        "div",
+        { class: "actions" },
+        button(t("cancel"), false, close),
+        isUpdate
+          ? button(t("update.later"), false, () => void attempt(acceptUnknown))
+          : button(t("fix.modules_own"), false, () => fix("modules")),
+        agree,
+      ),
+    );
+    agree.focus();
+  };
+
   /** The module comes from its authors only if the player wants that. */
   const ask = async (acceptUnknown: boolean) => {
     body.replaceChildren(el("p", { role: "status" }, t("download.asking")), el("div", { class: "actions" }, button(t("cancel"), false, close)));
     try {
-      const offer = await engine.offer(goal.id, goal.client);
-      const about = { name: offer.name, build: offer.build, site: offer.site };
-      const size = offer.size === null ? [] : [t("download.size", { size: megabytes(offer.size) })];
-      const agree = button(t("download"), true, () => void download(offer, acceptUnknown));
-      body.replaceChildren(
-        el("p", {}, t("download.question", about)),
-        el("p", { class: "quote" }, [t("download.signed"), ...size].join(" ")),
-        el("div", { class: "actions" }, button(t("cancel"), false, close), button(t("fix.modules_own"), false, () => fix("modules")), agree),
-      );
-      agree.focus();
+      question(await engine.offer(goal.id, goal.client), false, acceptUnknown);
     } catch (error) {
       failed(toProblem(error), () => void ask(acceptUnknown));
     }
@@ -232,7 +244,7 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
       close();
       void engine.stopDownload();
     };
-    const text = el("p", {}, t("download.running", { name: offer.name, build: offer.build }));
+    const text = el("p", {}, t("download.running", { name: offer.name, version: offer.version }));
     const amount = el("p", { class: "quote" });
     const bar = el("progress", { "aria-label": t("download") });
     const show = ({ done, total }: Progress) => {
@@ -249,5 +261,11 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
       if (!isStopped) failed(toProblem(error), () => void download(offer, acceptUnknown));
     }
   };
-  void attempt(false);
+  const start = async () => {
+    body.replaceChildren(el("p", { role: "status" }, t("download.asking")));
+    const update = await engine.update(goal.id, goal.client).catch(() => null);
+    if (update) question(update, true, false);
+    else void attempt(false);
+  };
+  void start();
 }

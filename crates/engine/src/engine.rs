@@ -34,7 +34,7 @@ use tokio::time::timeout;
 
 use crate::brand::{Brand, Client, Look, Start, parse_id};
 use crate::charts::{self, Charts, Series, Totals};
-use crate::downloads::{Needed, Offer, Progress, Source, Store};
+use crate::downloads::{Needed, Offer, Progress, Release, Source, Store};
 use crate::game::{self, Game, Wanted as WantedGame};
 use crate::history::History;
 use crate::layers::{self, Preset, Shown};
@@ -61,6 +61,8 @@ const KEPT: Duration = Duration::from_secs(5 * 60);
 
 const NO_ID: &str = "this is not a ServerID";
 const PICTURE_PATIENCE: Duration = Duration::from_secs(4);
+/// How long a start may wait for the news about a module.
+const UPDATE_PATIENCE: Duration = Duration::from_secs(5);
 const PING_PATIENCE: Duration = Duration::from_secs(3);
 /// How often the launcher looks whether the window for the words is closed.
 const LOOK: Duration = Duration::from_millis(300);
@@ -559,12 +561,27 @@ impl Engine {
         let (client, source) = self.downloadable(server, client).await?;
         let release = source.find(self.needed(server, client).await).await;
         let release = release.map_err(failed)?;
-        Ok(Offer {
-            name: client.name.clone(),
-            build: release.number(),
-            site: source.site().into(),
-            size: release.size().await,
-        })
+        Ok(offer(client, source, &release).await)
+    }
+
+    /// A newer version of a module that the launcher has downloaded before and
+    /// that does not update itself. `None` as well if the site does not answer
+    /// soon, because the player can start without it.
+    pub async fn update(&self, server: Option<&str>, client: Option<&str>) -> Option<Offer> {
+        let (client, source) = self.downloadable(server, client).await.ok()?;
+        let store = self.store(client)?;
+        let settings = self.settings().ok()?;
+        let used = self.client_files(client, &settings).into_iter().next()?;
+        let is_open = self.needed(server, client).await.is_open();
+        if !is_open || source.updates_itself() || !used.starts_with(&store.folder) {
+            return None;
+        }
+        let look = async {
+            let release = source.find(Needed::default()).await.ok()?;
+            (Some(release.version) > store.newest()).then_some(release)
+        };
+        let release = timeout(UPDATE_PATIENCE, look).await.ok()??;
+        Some(offer(client, source, &release).await)
     }
 
     /// Downloads the module for this server from the site of its authors. Only
@@ -943,6 +960,15 @@ impl Engine {
 
     fn settings_path(&self) -> PathBuf {
         self.data.join("settings.json")
+    }
+}
+
+async fn offer(client: &Client, source: &Source, release: &Release) -> Offer {
+    Offer {
+        name: client.name.clone(),
+        version: source.label(release.version),
+        site: source.site().into(),
+        size: release.size().await,
     }
 }
 

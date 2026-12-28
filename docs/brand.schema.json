@@ -120,10 +120,10 @@
                             "required": ["kind", "from", "key"],
                             "additionalProperties": false,
                             "properties": {
-                              "kind": { "const": "fastermp", "description": "How its authors publish it." },
-                              "from": { "type": "string", "format": "uri", "pattern": "^https://", "description": "The folder with update.json, update.sig, sixm.dll and sixm_host.dll." },
+                              "kind": { "enum": ["fastermp", "americasm"], "description": "How its authors publish it." },
+                              "from": { "type": "string", "format": "uri", "pattern": "^https://", "description": "For FasterMP, the folder with update.json. For AmericasM, the repository with the releases." },
                               "key": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "The Ed25519 key with which the authors sign." },
-                              "oldest": { "type": "integer", "minimum": 0, "description": "The oldest build that a server can ask for." }
+                              "oldest": { "type": ["integer", "string"], "description": "The oldest version that a server can ask for: a number for FasterMP, and three such as \"6.0.0\" for AmericasM." }
                             }
                           }
                         }
