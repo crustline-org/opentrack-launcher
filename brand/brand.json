@@ -78,7 +78,13 @@
             "game": "app.vimp",
             "file": "vimp.asi",
             "with": ["ViceHook.dll", "vimp.exe", "vimp_stream.dll"],
-            "arguments": ["--vimp", "{folder}"]
+            "arguments": ["--vimp", "{folder}"],
+            "download": {
+              "kind": "vimp",
+              "from": "https://github.com/VI-MP/VI-MP",
+              "key": "1a580cfa5da30432e79d58a92c3f0f53ec328f2563d3cac3a9ad005685750943",
+              "oldest": "0.3.9"
+            }
           }
         ]
       },

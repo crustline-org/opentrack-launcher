@@ -34,7 +34,7 @@ Download it from the [releases](https://github.com/crustline-org/opentrack-launc
 - **No account.** A key on the computer takes its place. Every server recognizes the player by it, and no two servers see the same one.
 - **24 words instead of "forgot password".** They bring the player to another computer.
 - **The game is found by itself**, wherever it is on the computer, and so are the compatibility layer and the multiplayer modules: Sawgrass, FasterMP, AmericasM, ReVIved-MP and VI-MP. The launcher starts the one that the chosen server needs.
-- **FasterMP and AmericasM come by themselves.** If one is missing, the launcher offers to [download the version that the server needs](docs/branding.md#a-download) from the site of its authors and checks their signature. Updates of AmericasM come in the same way.
+- **Modules come by themselves.** If FasterMP, AmericasM, ReVIved-MP or VI-MP is missing, the launcher offers to [download it](docs/branding.md#a-download) from the site of its authors. It uses only files that the authors have signed, or the exact version that we tried.
 - **Projects and single servers in one list.** A project opens and shows its servers, and "Quick start" picks one with many players and free room.
 - **A list that nobody can switch off.** It comes from several independent Hubs. Servers that the player knows work even if all Hubs are gone.
 - **Favourites, recent servers and bans** at hand, and filters by mode and module.
