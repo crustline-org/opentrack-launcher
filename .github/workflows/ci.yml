@@ -1,3 +1,5 @@
+# Runs on the machines of GitHub. To use a server of our own, give the label of its
+# runner in the variables RUNNER_LINUX, RUNNER_WINDOWS and RUNNER_LINUX_PACKAGES.
 name: CI
 
 on:
@@ -16,7 +18,7 @@ env:
 jobs:
   linux:
     name: Checks and a local network
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +47,7 @@ jobs:
 
   windows:
     name: Windows installer
-    runs-on: windows-latest
+    runs-on: ${{ vars.RUNNER_WINDOWS || 'windows-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,11 +66,12 @@ jobs:
           name: windows-installer
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
+          retention-days: 3
 
   linux-packages:
     name: Linux packages
     # The oldest system with the libraries, so that the packages run on newer ones.
-    runs-on: ubuntu-22.04
+    runs-on: ${{ vars.RUNNER_LINUX_PACKAGES || 'ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,3 +97,4 @@ jobs:
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+          retention-days: 3
