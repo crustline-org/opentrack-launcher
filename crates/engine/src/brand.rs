@@ -600,8 +600,15 @@ mod tests {
     #[test]
     fn the_brand_of_this_repository_is_correct() {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
-        let look = Brand::read(&directory).unwrap().look(&directory).unwrap();
+        let brand = Brand::read(&directory).unwrap();
+        let look = brand.look(&directory).unwrap();
         assert!(look.logo.unwrap().starts_with("data:image/svg+xml;base64,"));
+        // Without a good signature, all launchers would show no servers.
+        let approved = brand.approved.unwrap();
+        let file = fs::read(directory.join(approved.file.unwrap())).unwrap();
+        let network = brand.network.unwrap().0;
+        let list = opentrack_approved::List::read(&file, &approved.keys, network).unwrap();
+        assert!(!list.servers.is_empty());
     }
 
     #[test]
