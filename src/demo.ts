@@ -146,11 +146,11 @@ export function demo(options: URLSearchParams): Engine {
   };
   return {
     look: async () => {
-      const { default: logo } = await import("../brand/logo.svg");
+      const { default: logo } = await import("../brand/logo.svg?raw");
       return {
         name: brand.name,
         tagline: brand.tagline,
-        logo,
+        logo: `data:image/svg+xml;base64,${btoa(logo)}`,
         background: null,
         theme: (options.get("theme") ?? "dark") as Look["theme"],
         colors: brand.colors,

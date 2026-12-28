@@ -8,6 +8,7 @@ import { connect, toProblem, windowControls } from "./engine";
 import { icon, type Icon } from "./icons";
 import { Installation } from "./installed";
 import { ListPage } from "./list";
+import { chooseLogo } from "./loader";
 import { ModulesPage } from "./modules";
 import { Pictures } from "./pictures";
 import { SettingsPage } from "./settings";
@@ -23,6 +24,7 @@ function applyBrand(look: Look) {
   document.title = look.name;
   const { style, dataset } = document.documentElement;
   dataset.theme = look.theme;
+  chooseLogo(look.logo);
   for (const [name, color] of Object.entries(look.colors)) style.setProperty(`--${name}`, color);
   if (look.background) style.setProperty("--picture", `url("${look.background}")`);
 }
@@ -218,12 +220,15 @@ class Launcher implements Context {
   async refresh() {
     if (this.isLoading) return;
     this.isLoading = true;
+    let list: ServerList;
     try {
-      this.list = await this.engine.servers();
+      list = await this.engine.servers();
     } catch (error) {
       const { servers = [], projects = [] } = this.list ?? {};
-      this.list = { servers, projects, asked: 0, problem: toProblem(error) };
+      list = { servers, projects, asked: 0, problem: toProblem(error) };
     }
+    if (!this.list) await this.servers?.loader?.finish();
+    this.list = list;
     this.isLoading = false;
     this.entries = group(this.list.servers, this.list.projects, this.look.has_own_servers);
     // Not there yet while somebody is choosing a name.
