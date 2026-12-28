@@ -18,12 +18,12 @@ jobs:
         run: |
           Start-Process -Wait (Get-Item *.exe).FullName /S
           $p = "$env:LOCALAPPDATA\OpenTrack\opentrack-launcher.exe"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-          $a = Start-Process -PassThru $p
-          Start-Sleep 20
-          "exited: $($a.HasExited) $($a.ExitCode)"
-          Get-CimInstance Win32_Process | ? Name -match 'opentrack|webview' | select ProcessId, Name, CommandLine | fl | Out-String -Width 3000
-          try { (Invoke-WebRequest http://127.0.0.1:9222/json).Content } catch { "$_" }
-          Get-NetTCPConnection -State Listen | ? LocalPort -eq 9222 | Out-String
-          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | select pv
-          Get-WinEvent -LogName Application -MaxEvents 5 | fl TimeCreated, Message | Out-String
+          foreach ($hive in 'HKLM:', 'HKCU:') {
+            $key = "$hive\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+            New-Item -Force $key | Out-Null
+            Set-ItemProperty $key 'opentrack-launcher.exe' "--remote-debugging-port=$(if ($hive -eq 'HKLM:') { 9222 } else { 9223 })"
+          }
+          Start-Process $p
+          Start-Sleep 12
+          foreach ($port in 9222, 9223) { try { (Invoke-WebRequest http://127.0.0.1:$port/json).Content } catch { "$port $_" } }
+          Get-CimInstance Win32_Process | ? Name -match 'webview' | select -First 1 CommandLine | fl | Out-String -Width 3000
