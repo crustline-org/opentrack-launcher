@@ -1,6 +1,6 @@
 // Installs the launcher, lets it update itself as a player would, and looks
 // whether the module beside it is still there. Changes this Windows account, so
-// it is meant for a computer that is thrown away.
+// it is meant for a computer that is thrown away. Needs an administrator.
 //
 // Usage: node scripts/check-update.mjs INSTALLER NEWER_INSTALLER NEWER_VERSION
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -61,15 +61,13 @@ const module = join(folder, "opentrack", "opentrack-start.exe");
 mkdirSync(dirname(module), { recursive: true });
 writeFileSync(module, "a module");
 
-spawn(program, {
-  detached: true,
-  stdio: "ignore",
-  env: {
-    ...process.env,
-    CRUSTLINE_BRAND: brand,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG_PORT}`,
-  },
-}).unref();
+// WebView2 takes no notice of the variable with the same meaning here.
+const POLICY = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+powershell(
+  `New-Item -Force '${POLICY}' | Out-Null; ` +
+    `Set-ItemProperty '${POLICY}' 'opentrack-launcher.exe' '--remote-debugging-port=${DEBUG_PORT}'`,
+);
+spawn(program, { detached: true, stdio: "ignore", env: { ...process.env, CRUSTLINE_BRAND: brand } }).unref();
 
 /** Runs an expression in the page of the launcher. */
 async function page() {
