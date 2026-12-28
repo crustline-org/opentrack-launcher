@@ -46,9 +46,15 @@ export class Installation {
     return client ? { name: client.name, file: this.files(client.name)[0] ?? null } : null;
   }
 
-  /** The name of the module that is needed for this game and not there. */
+  /** The launcher offers this module for download when it is needed. */
+  hasDownload(name: string): boolean {
+    return this.look.clients.some((client) => client.name === name && client.has_download);
+  }
+
+  /** The name of the module that is needed for this game and that only the player can bring. */
   missing(game: string): string | null {
     const client = this.clientFor(game);
+    if (client && this.hasDownload(client.name)) return null;
     return client && client.file === null && !this.isSearching ? client.name : null;
   }
 

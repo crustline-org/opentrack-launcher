@@ -169,7 +169,12 @@ class Launcher implements Context {
   play(goal: Goal) {
     if (this.player.state !== "ready" || !this.player.has_chip) return;
     const fix = (page: Page) => this.go(page === "modules" && this.look.clients.length === 0 ? "settings" : page);
-    playDialog(this.engine, goal, () => void this.refresh(), fix);
+    const onPlayed = () => {
+      void this.refresh();
+      // A module may have been downloaded.
+      void this.installation.reload();
+    };
+    playDialog(this.engine, goal, onPlayed, fix);
   }
 
   async change(change: Partial<Settings>) {

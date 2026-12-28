@@ -113,7 +113,19 @@
                           "with": { "type": "array", "items": { "type": "string" }, "description": "Files that must be in the same folder too." },
                           "arguments": { "type": "array", "items": { "type": "string" }, "description": "For the starter. {file} is the path of the file, and {folder} its folder." },
                           "modules": { "type": "string", "description": "The folder with the module, as seen from the one of the file. Without it, the same folder." },
-                          "is_loaded_by_starter": { "type": "boolean", "description": "The starter can load it into any layer. Otherwise it needs a layer with a modules_variable." }
+                          "is_loaded_by_starter": { "type": "boolean", "description": "The starter can load it into any layer. Otherwise it needs a layer with a modules_variable." },
+                          "download": {
+                            "type": "object",
+                            "description": "Where the launcher gets it if the player agrees. Without it, the player installs the module.",
+                            "required": ["kind", "from", "key"],
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": { "const": "fastermp", "description": "How its authors publish it." },
+                              "from": { "type": "string", "format": "uri", "pattern": "^https://", "description": "The folder with update.json, update.sig, sixm.dll and sixm_host.dll." },
+                              "key": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "The Ed25519 key with which the authors sign." },
+                              "oldest": { "type": "integer", "minimum": 0, "description": "The oldest build that a server can ask for." }
+                            }
+                          }
                         }
                       }
                     }

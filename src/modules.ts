@@ -53,12 +53,14 @@ export class ModulesPage {
     const entries = this.context.entries.filter((entry) => entry.game === game);
     const servers = entries.reduce((count, entry) => count + entry.servers.length, 0);
     const projects = entries.filter(({ isProject }) => isProject).length;
+    const hasDownload = installation.hasDownload(name);
     const mark =
       file !== undefined
         ? el("span", { class: "pill good" }, t("module.ready"))
         : isSearching
           ? el("span", { class: "pill" }, t("searching"))
-          : el("span", { class: "pill bad" }, t("module.missing"));
+          : el("span", { class: hasDownload ? "pill" : "pill bad" }, t("module.missing"));
+    const missing = t(isSearching ? "modules.searching" : hasDownload ? "client.download" : "module.missing_text");
     const copies = el(
       "select",
       { "aria-label": t("module.copies"), onchange: () => void this.choose(name, copies.value) },
@@ -67,7 +69,7 @@ export class ModulesPage {
     const place =
       files.length > 1
         ? el("label", { class: "copies" }, `${t("module.copies")}: ${number(files.length)}`, copies)
-        : el("p", { class: "path" }, file !== undefined ? folder(file) : t(isSearching ? "modules.searching" : "module.missing_text"));
+        : el("p", { class: "path" }, file !== undefined ? folder(file) : missing);
     const open = () => this.context.play({ id: null, name, client: name, picture: null });
     return el(
       "article",

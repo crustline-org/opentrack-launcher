@@ -15,7 +15,7 @@ export interface Look {
   asks_for_game: boolean;
   uses_layers: boolean;
   /** The modules that connect the game with servers, and the game of those servers. */
-  clients: { name: string; game: string }[];
+  clients: { name: string; game: string; has_download: boolean }[];
   /** There are charts of how many players there were. */
   has_history: boolean;
   /** The game shows the servers itself and can start without one. */
@@ -131,6 +131,22 @@ export interface ServerList {
 
 export type Stage = "signing_in" | "starting" | "running";
 
+/** A module that the launcher can download. */
+export interface Offer {
+  name: string;
+  build: number;
+  /** The site of its authors. */
+  site: string;
+  /** In bytes, if the site says so. */
+  size: number | null;
+}
+
+/** In bytes. */
+export interface Progress {
+  done: number;
+  total: number | null;
+}
+
 /** Every call fails with a `Problem`. */
 export interface Engine {
   look(): Promise<Look>;
@@ -169,6 +185,11 @@ export interface Engine {
     acceptUnknown: boolean,
     onStage: (stage: Stage) => void,
   ): Promise<void>;
+  /** What `download` would bring, after `play` has failed with `client_to_download`. */
+  offer(server: string | null, client: string | null): Promise<Offer>;
+  /** Only after the player has agreed. */
+  download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<void>;
+  stopDownload(): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;
   openLink(index: number): Promise<void>;
@@ -193,6 +214,10 @@ const real: Engine = {
   ping: (server) => invoke("ping", { server }),
   play: (server, client, acceptUnknown, onStage) =>
     invoke("play", { server, client, acceptUnknown, onStage: new Channel(onStage) }),
+  offer: (server, client) => invoke("offer", { server, client }),
+  download: (server, client, onProgress) =>
+    invoke("download", { server, client, onProgress: new Channel(onProgress) }),
+  stopDownload: () => invoke("stop_download"),
   chooseDirectory: () => invoke("choose_directory"),
   chooseProgram: () => invoke("choose_program"),
   openLink: (index) => invoke("open_link", { index }),

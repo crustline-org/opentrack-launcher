@@ -1467,6 +1467,12 @@ input[type="checkbox"] {
   border-color: var(--accent);
 }
 
+dialog progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
 .stages + .actions:empty {
   display: none;
 }

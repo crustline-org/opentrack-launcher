@@ -38,7 +38,13 @@
             "game": "app.fastermp",
             "file": "sixm.dll",
             "with": ["sixm_host.dll"],
-            "arguments": ["--fastermp"]
+            "arguments": ["--fastermp"],
+            "download": {
+              "kind": "fastermp",
+              "from": "https://fastermp.app/downloads",
+              "key": "4ff860b1fac61cad8bddc5d74929ec740df2a81506e20d71ad8309efe26e0377",
+              "oldest": 193
+            }
           },
           {
             "name": "AmericasM",

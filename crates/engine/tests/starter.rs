@@ -6,9 +6,12 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use opentrack_launcher_engine::{Code, Engine, Problem, Settings, Stage};
+use opentrack_launcher_engine::{Code, Engine, Problem, Progress, Settings, Stage};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+mod site;
+use site::{Site, library};
 
 const SERVER: &str = "0707070707070707070707070707070707070707070707070707070707070707";
 const DESCRIPTION: &str = r#"<Game><ExecutableList>
@@ -237,6 +240,52 @@ async fn each_module_goes_into_the_game_in_its_own_way() {
         play(&engine, "Two").await.unwrap_err().code,
         Code::LayerUnfit
     );
+}
+
+#[tokio::test]
+async fn a_module_that_is_not_there_is_downloaded() {
+    let site = Site::new();
+    let computer = Computer::new();
+    let mut brand = brand();
+    let client = &mut brand["game"]["start"]["starter"]["clients"][0];
+    client["file"] = json!("sixm.dll");
+    client["with"] = json!(["sixm_host.dll"]);
+    client["download"] = json!({ "kind": "fastermp", "from": site.address, "key": site.key() });
+    computer.write("brand/brand.json", &brand.to_string());
+    let script = "printf '%s\\n' \"$@\" > \"$0.seen\"; echo running";
+
+    let (_, played) = computer.play(Some(SERVER), script).await;
+    let problem = played.unwrap_err();
+    assert_eq!(problem, Problem::new(Code::ClientToDownload, "One"));
+
+    let engine = computer.reopen();
+    assert!(engine.look().clients[0].has_download);
+    let offer = engine.offer(Some(SERVER), None).await.unwrap();
+    assert_eq!((offer.name.as_str(), offer.build), ("One", 202));
+    assert_eq!((offer.site.as_str(), offer.size), ("127.0.0.1", Some(19)));
+    let told = RefCell::new(Vec::new());
+    let on_progress = |progress: Progress| told.borrow_mut().push(progress.done);
+    let downloaded = engine.download(Some(SERVER), None, on_progress).await;
+    downloaded.unwrap();
+    assert_eq!(told.into_inner(), [0, 19]);
+
+    let (_, played) = computer.play(Some(SERVER), script).await;
+    played.unwrap();
+    let file = computer.path("data/com.example.launcher/modules/org.example.one/202/sixm.dll");
+    assert_eq!(fs::read_to_string(&file).unwrap(), library(202));
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    assert!(seen.contains(&format!("--client\n{file}\n")));
+
+    // A copy of the player's own comes first.
+    computer.write("sixm.dll", "");
+    computer.write("sixm_host.dll", "");
+    let installed = computer.reopen().installed(false).await.unwrap();
+    let files = [computer.path("sixm.dll"), file].map(std::path::PathBuf::from);
+    assert_eq!(installed.clients[0].files, files);
+
+    site.files.lock().unwrap().clear();
+    let failed = engine.offer(Some(SERVER), None).await.unwrap_err();
+    assert_eq!(failed.code, Code::DownloadFailed);
 }
 
 /// What the starter heard about the other module.

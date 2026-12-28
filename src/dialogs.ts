@@ -1,7 +1,7 @@
 import { el } from "./dom";
-import type { Engine, Player, Problem, Stage } from "./engine";
+import type { Engine, Offer, Player, Progress, Problem, Stage } from "./engine";
 import { toProblem } from "./engine";
-import { describe, t } from "./texts";
+import { describe, megabytes, t } from "./texts";
 
 /** Problems whose detail is meant for the player and not only for experts. */
 const EXPLAINED = new Set(["refused", "does_not_fit", "client_missing", "layer_unfit"]);
@@ -175,6 +175,7 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
       close();
     } catch (error) {
       const problem = toProblem(error);
+      if (problem.code === "client_to_download") return void ask(acceptUnknown);
       const page = FIXES[problem.code];
       const isQuestion = problem.code === "unknown_fit";
       const isFinal = problem.code === "refused" || problem.code === "does_not_fit";
@@ -191,6 +192,62 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
       );
     }
     onPlayed();
+  };
+
+  /** The module comes from its authors only if the player wants that. */
+  const ask = async (acceptUnknown: boolean) => {
+    body.replaceChildren(el("p", { role: "status" }, t("download.asking")), el("div", { class: "actions" }, button(t("cancel"), false, close)));
+    try {
+      const offer = await engine.offer(goal.id, goal.client);
+      const about = { name: offer.name, build: offer.build, site: offer.site };
+      const size = offer.size === null ? [] : [t("download.size", { size: megabytes(offer.size) })];
+      const agree = button(t("download"), true, () => void download(offer, acceptUnknown));
+      body.replaceChildren(
+        el("p", {}, t("download.question", about)),
+        el("p", { class: "quote" }, [t("download.signed"), ...size].join(" ")),
+        el("div", { class: "actions" }, button(t("cancel"), false, close), button(t("fix.modules_own"), false, () => fix("modules")), agree),
+      );
+      agree.focus();
+    } catch (error) {
+      failed(toProblem(error), () => void ask(acceptUnknown));
+    }
+  };
+
+  const failed = (problem: Problem, again: () => void) =>
+    body.replaceChildren(
+      problemView(problem),
+      el(
+        "div",
+        { class: "actions" },
+        button(t("close"), false, close),
+        button(t("fix.modules"), false, () => fix("modules")),
+        button(t("again"), true, again),
+      ),
+    );
+
+  const download = async (offer: Offer, acceptUnknown: boolean) => {
+    let isStopped = false;
+    const stop = () => {
+      isStopped = true;
+      close();
+      void engine.stopDownload();
+    };
+    const text = el("p", {}, t("download.running", { name: offer.name, build: offer.build }));
+    const amount = el("p", { class: "quote" });
+    const bar = el("progress", { "aria-label": t("download") });
+    const show = ({ done, total }: Progress) => {
+      const values = { done: megabytes(done), total: total === null ? "?" : megabytes(total) };
+      amount.textContent = t("download.progress", values);
+      if (total !== null) [bar.max, bar.value] = [total, done];
+    };
+    show({ done: 0, total: offer.size });
+    body.replaceChildren(text, bar, amount, el("div", { class: "actions" }, button(t("cancel"), false, stop)));
+    try {
+      await engine.download(goal.id, goal.client, show);
+      if (!isStopped) await attempt(acceptUnknown);
+    } catch (error) {
+      if (!isStopped) failed(toProblem(error), () => void download(offer, acceptUnknown));
+    }
   };
   void attempt(false);
 }

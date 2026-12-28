@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result as AnyResult};
@@ -19,7 +20,7 @@ use crustline_client::launch::{game_visit, read_setup};
 use crustline_client::play::{usual_directory, usual_nickname};
 use crustline_client::profile::Profile;
 use crustline_client::visit::Visited;
-use crustline_core::compat::Setup;
+use crustline_core::compat::{Descriptor, Setup};
 use crustline_core::phrase::Entropy;
 use crustline_core::picture::{PictureHash, Size};
 use crustline_core::record::{Network, SubjectId};
@@ -33,6 +34,7 @@ use tokio::time::timeout;
 
 use crate::brand::{Brand, Client, Look, Start, parse_id};
 use crate::charts::{self, Charts, Series, Totals};
+use crate::downloads::{Needed, Offer, Progress, Source, Store};
 use crate::game::{self, Game, Wanted as WantedGame};
 use crate::history::History;
 use crate::layers::{self, Preset, Shown};
@@ -94,6 +96,8 @@ pub struct Parts {
     charts: Mutex<Option<Kept>>,
     /// Held while a game is started or runs.
     game: Mutex<()>,
+    /// The player no longer wants the download that runs.
+    is_stopped: AtomicBool,
 }
 
 /// When the charts were read, and what they were.
@@ -186,6 +190,7 @@ impl Engine {
             known: Mutex::default(),
             charts: Mutex::default(),
             game: Mutex::default(),
+            is_stopped: AtomicBool::new(false),
         })))
     }
 
@@ -488,19 +493,114 @@ impl Engine {
     }
 
     /// The copies of a module that are still there: what the player has chosen,
-    /// then the one beside the launcher, then what was found.
+    /// then the one beside the launcher, then what was found, then what the
+    /// launcher has downloaded.
     fn client_files(&self, client: &Client, settings: &Settings) -> Vec<PathBuf> {
         let chosen = settings.clients.get(&client.name).cloned();
         let beside = client.in_folder(&self.program);
         let found = History::read(&self.history_path()).clients;
         let found = found.get(&client.name).into_iter().flatten().cloned();
+        // The search comes across the downloads as well.
+        let found = found.filter(|file| !file.starts_with(self.downloads()));
+        let store = self.store(client);
+        let downloaded = store.map(|store| store.files()).unwrap_or_default();
         let mut files: Vec<PathBuf> = Vec::new();
-        for file in chosen.into_iter().chain(beside).chain(found) {
+        for file in chosen
+            .into_iter()
+            .chain(beside)
+            .chain(found)
+            .chain(downloaded)
+        {
             if file.is_file() && !files.contains(&file) {
                 files.push(file);
             }
         }
         files
+    }
+
+    fn downloads(&self) -> PathBuf {
+        self.data.join("modules")
+    }
+
+    /// The builds of a module that the launcher has downloaded. `None` if it
+    /// cannot.
+    fn store<'a>(&self, client: &'a Client) -> Option<Store<'a>> {
+        let source = client.download.as_ref()?;
+        let folder = self.downloads().join(&client.game);
+        Some(Store { folder, source })
+    }
+
+    /// The copy of the module that goes into the game. A copy of the player's
+    /// own comes first, and the player or the module itself keeps it up to date.
+    fn client_file(&self, client: &Client, settings: &Settings, needed: Needed) -> Result<PathBuf> {
+        let first = self.client_files(client, settings).into_iter().next();
+        let Some(store) = self.store(client) else {
+            return first.ok_or_else(|| Problem::new(Code::ClientMissing, &client.name));
+        };
+        if let Some(file) = &first
+            && !file.starts_with(&store.folder)
+        {
+            return Ok(file.clone());
+        }
+        let file = store.take(needed, first.as_deref())?;
+        file.ok_or_else(|| Problem::new(Code::ClientToDownload, &client.name))
+    }
+
+    /// Which builds of the module this server lets in, as far as it says so.
+    async fn needed(&self, server: Option<&str>, client: &Client) -> Needed {
+        let known = self.known.lock().await;
+        let known = server.and_then(|server| known.get(server));
+        Needed::of(known.and_then(|known| known.compat.as_ref()), &client.name)
+    }
+
+    /// What [`Self::download`] would bring for this server, or for the module
+    /// with the name `client`. Only the site of the authors is asked.
+    pub async fn offer(&self, server: Option<&str>, client: Option<&str>) -> Result<Offer> {
+        let (client, source) = self.downloadable(server, client).await?;
+        let release = source.find(self.needed(server, client).await).await;
+        let release = release.map_err(failed)?;
+        Ok(Offer {
+            name: client.name.clone(),
+            build: release.number(),
+            site: source.site().into(),
+            size: release.size().await,
+        })
+    }
+
+    /// Downloads the module for this server from the site of its authors. Only
+    /// after the player has agreed.
+    pub async fn download(
+        &self,
+        server: Option<&str>,
+        client: Option<&str>,
+        on_progress: impl Fn(Progress),
+    ) -> Result<()> {
+        // A game that runs may use the files.
+        let _game = self.game.try_lock().map_err(|_| Code::Busy)?;
+        self.is_stopped.store(false, Ordering::Relaxed);
+        let (client, source) = self.downloadable(server, client).await?;
+        let store = self.store(client).ok_or(Code::ClientMissing)?;
+        let release = source.find(self.needed(server, client).await).await;
+        let release = release.map_err(failed)?;
+        let put = store.put(&release, &self.is_stopped, on_progress);
+        put.await.map_err(failed)
+    }
+
+    /// Ends the download that runs, if there is one.
+    pub fn stop_download(&self) {
+        self.is_stopped.store(true, Ordering::Relaxed);
+    }
+
+    async fn downloadable(
+        &self,
+        server: Option<&str>,
+        client: Option<&str>,
+    ) -> Result<(&Client, &Source)> {
+        let client = self.client_for(server, client).await?;
+        let client = client.ok_or(Code::ClientMissing)?;
+        let source = client.download.as_ref();
+        let source = source.ok_or_else(|| Problem::new(Code::ClientMissing, &client.name))?;
+        Ok((client, source))
     }
 
     /// The module that takes the player to this server, or the one that the
@@ -679,11 +779,13 @@ impl Engine {
         let layers = self.layer_programs(&settings);
         let places = Places::new(&self.program, &settings, game.as_deref(), &layers);
         let client = self.client_for(server, client).await?;
-        let file = client.map(|client| {
-            let file = self.client_files(client, &settings).into_iter().next();
-            file.ok_or_else(|| Problem::new(Code::ClientMissing, &client.name))
-        });
-        let file = file.transpose()?;
+        let file = match client {
+            Some(client) => {
+                let needed = self.needed(server, client).await;
+                Some(self.client_file(client, &settings, needed)?)
+            }
+            None => None,
+        };
         let others = self.brand.game.start.clients().iter();
         let others = others.filter(|other| client.is_some_and(|client| client.name != other.name));
         let others = others.map(|other| {
@@ -844,6 +946,10 @@ impl Engine {
     }
 }
 
+fn failed(error: anyhow::Error) -> Problem {
+    Problem::from_error(Code::DownloadFailed, &error)
+}
+
 /// Whether this is the file, whatever its letters look like.
 fn ends_with(path: &Path, file: &Path) -> bool {
     let depth = file.components().count();
@@ -901,22 +1007,30 @@ fn use_window(
 struct Known {
     address: Option<(String, u16)>,
     game: String,
+    /// What the server needs from the game of a player.
+    compat: Option<Descriptor>,
 }
 
 /// What the Hubs say, and otherwise what is known from the last visit.
 fn known(profile: Option<&Profile>, found: &Found) -> HashMap<String, Known> {
     let saved = profile.iter().flat_map(|profile| profile.servers());
     let saved = saved.map(|(id, server)| {
-        let game = server.announcement().map(|said| said.game);
-        (id, server.endpoints(), game.unwrap_or_default())
+        let said = server.announcement();
+        let said = said.map(|said| (said.game, said.compat));
+        (id, server.endpoints(), said.unwrap_or_default())
     });
     let listed = found.catalog.servers.iter().map(|server| {
         let said = &server.announcement;
-        (server.id, said.endpoints.clone(), said.game.clone())
+        let about = (said.game.clone(), said.compat.clone());
+        (server.id, said.endpoints.clone(), about)
     });
-    let known = saved.chain(listed).map(|(id, endpoints, game)| {
-        let address = sign_in_address(&endpoints);
-        (hex::encode(id.0), Known { address, game })
+    let known = saved.chain(listed).map(|(id, endpoints, (game, compat))| {
+        let known = Known {
+            address: sign_in_address(&endpoints),
+            game,
+            compat,
+        };
+        (hex::encode(id.0), known)
     });
     known.collect()
 }

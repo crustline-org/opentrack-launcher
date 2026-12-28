@@ -903,41 +903,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "opentrack-launcher"
-version = "0.1.0"
-dependencies = [
- "opentrack-launcher-engine",
- "open",
- "serde",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-single-instance",
-]
-
-[[package]]
-name = "opentrack-launcher-engine"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "crustline-chip",
- "crustline-client",
- "crustline-core",
- "crustline-net",
- "hex",
- "reqwest",
- "roxmltree",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
 name = "crustline-net"
 version = "0.0.0"
 source = "git+https://github.com/crustline-org/crustline-core?rev=68e17fc54ac0c572743eb08dd5105fd316c2d9ab#68e17fc54ac0c572743eb08dd5105fd316c2d9ab"
@@ -2932,6 +2897,43 @@ name = "openssl-probe"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
+name = "opentrack-launcher"
+version = "0.1.0"
+dependencies = [
+ "open",
+ "opentrack-launcher-engine",
+ "serde",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "opentrack-launcher-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "crustline-chip",
+ "crustline-client",
+ "crustline-core",
+ "crustline-net",
+ "ed25519-dalek",
+ "hex",
+ "reqwest",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "url",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
 
 [[package]]
 name = "option-ext"

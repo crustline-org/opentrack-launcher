@@ -14,6 +14,7 @@
 //   ?wrongfolder   the module is not in the folder that the player chooses
 //   ?state=empty   no server is online
 //   ?state=offline no Hub answers
+//   ?download      the module has to be downloaded, or =fails
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -132,6 +133,8 @@ export function demo(options: URLSearchParams): Engine {
       phrase_saved: options.has("player"),
     },
   };
+  let isDownloaded = !options.has("download");
+  let isStopped = false;
   let wasSearched = !options.has("search");
   const after = async <T>(value: T, delay = DELAY): Promise<T> => {
     await new Promise((resolve) => setTimeout(resolve, delay));
@@ -152,7 +155,7 @@ export function demo(options: URLSearchParams): Engine {
         has_own_servers: false,
         asks_for_game: true,
         uses_layers: !options.has("plain"),
-        clients: options.has("plain") ? [] : GAMES.map(({ name, game }) => ({ name, game })),
+        clients: options.has("plain") ? [] : GAMES.map((client) => ({ name: client.name, game: client.game, has_download: "download" in client })),
         has_history: !options.has("plain"),
         starts_alone: !options.has("plain"),
       };
@@ -220,6 +223,7 @@ export function demo(options: URLSearchParams): Engine {
     play: async (_, __, acceptUnknown, onStage) => {
       onStage("signing_in");
       await after(null, 900);
+      if (!isDownloaded) throw { code: "client_to_download", detail: "FasterMP" } satisfies Problem;
       const code = options.get("play");
       if (code && !(code === "unknown_fit" && acceptUnknown)) {
         throw { code, detail: "you are banned from this server for another 7 days: Speed hack" } satisfies Problem;
@@ -228,6 +232,22 @@ export function demo(options: URLSearchParams): Engine {
       await after(null, 900);
       onStage("running");
       await after(null, 2000);
+    },
+    offer: () => after({ name: "FasterMP", build: 214, site: "example.org", size: 47_953_408 }),
+    download: async (_, __, onProgress) => {
+      const total = 47_953_408;
+      isStopped = false;
+      for (let part = 0; part <= 40; part++) {
+        if (isStopped || (part > 20 && options.get("download") === "fails")) {
+          throw { code: "download_failed", detail: "the connection was closed" } satisfies Problem;
+        }
+        onProgress({ done: (total * part) / 40, total });
+        await after(null, 100);
+      }
+      isDownloaded = true;
+    },
+    stopDownload: async () => {
+      isStopped = true;
     },
     installed: async (search) => {
       wasSearched ||= search;
