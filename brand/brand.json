@@ -53,6 +53,13 @@
             "file": "revived-loadscreen.exe",
             "arguments": ["--revived", "--revived-folder", "{folder}"],
             "modules": "mods"
+          },
+          {
+            "name": "VI-MP",
+            "game": "app.vimp",
+            "file": "vimp.asi",
+            "with": ["ViceHook.dll", "vimp.exe"],
+            "arguments": ["--vimp", "{folder}"]
           }
         ]
       },
