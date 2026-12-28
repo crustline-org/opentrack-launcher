@@ -58,6 +58,12 @@ export class Installation {
     return client && client.file === null && !this.isSearching ? client.name : null;
   }
 
+  /** The modules that are not here and that the launcher can download. */
+  toDownload(): string[] {
+    if (this.isSearching) return [];
+    return this.look.clients.filter(({ name, has_download }) => has_download && !this.files(name).length).map(({ name }) => name);
+  }
+
   files(name: string): string[] {
     return this.found.clients.find((client) => client.name === name)?.files ?? [];
   }

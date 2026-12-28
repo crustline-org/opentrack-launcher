@@ -454,7 +454,6 @@ impl Brand {
 /// The files have the names that the authors gave them, and the game names the
 /// folder with the downloads.
 fn check_downloaded(client: &Client, download: &Source) -> Result<()> {
-    let [library, other] = download.files();
     let is_plain = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-');
     ensure!(
         client.game.bytes().all(is_plain)
@@ -463,13 +462,15 @@ fn check_downloaded(client: &Client, download: &Source) -> Result<()> {
         "the game {:?} has to have only letters, digits, dots and dashes",
         client.game
     );
-    ensure!(
-        client.file == Path::new(library)
-            && client.with.iter().all(|file| file == Path::new(other))
-            && client.modules.is_none(),
-        "the client {:?} has other files than its download",
-        client.name
-    );
+    if let Some([library, other]) = download.files() {
+        ensure!(
+            client.file == Path::new(library)
+                && client.with.iter().all(|file| file == Path::new(other))
+                && client.modules.is_none(),
+            "the client {:?} has other files than its download",
+            client.name
+        );
+    }
     Ok(())
 }
 

@@ -536,7 +536,12 @@ impl Engine {
     fn store<'a>(&self, client: &'a Client) -> Option<Store<'a>> {
         let source = client.download.as_ref()?;
         let folder = self.downloads().join(&client.game);
-        Some(Store { folder, source })
+        Some(Store {
+            folder,
+            source,
+            file: &client.file,
+            with: &client.with,
+        })
     }
 
     /// The copy of the module that goes into the game. A copy of the player's
@@ -987,6 +992,7 @@ async fn offer(client: &Client, source: &Source, release: &Release) -> Offer {
         version: source.label(release.version),
         site: source.site().into(),
         size: release.size().await,
+        is_signed: source.is_signed(),
     }
 }
 

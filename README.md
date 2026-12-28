@@ -106,7 +106,7 @@ flowchart LR
 - **The service on Linux.** There, only the permissions of the file protect the key, and servers that ask for a chip do not let players in.
 - **A try of the service on many real computers.** So far, automatic checks have used it.
 - **A try of FasterMP, AmericasM and ReVIved-MP with this launcher.** Automatic checks start an invented module in their way. They need a layer that loads modules, such as VODKA.
-- **Downloads of Sawgrass and ReVIved-MP.** Players install them themselves.
+- **A download of Sawgrass.** Players install it themselves.
 - **The build that a FasterMP server needs.** The servers do not announce it yet, so players get the newest one. FasterMP itself changes to another build if the server refuses it.
 
 ## License

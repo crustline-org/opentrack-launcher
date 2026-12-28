@@ -7,6 +7,7 @@ use std::path::Path;
 
 use anyhow::ensure;
 use opentrack_launcher_engine::Engine;
+use sha2::{Digest, Sha256};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -32,6 +33,17 @@ async fn main() -> anyhow::Result<()> {
         let files = files.next().map(|client| client.files).unwrap_or_default();
         ensure!(files.len() == 1, "the launcher does not find the download");
         println!("downloaded and checked: {}", files[0].display());
+        // An archive brings its own list, to compare it with a known copy.
+        let list = files[0].with_file_name("SHA256SUMS.txt");
+        let Ok(list) = std::fs::read_to_string(list) else {
+            continue;
+        };
+        let folder = files[0].parent().unwrap_or(Path::new(""));
+        for (hash, file) in list.lines().filter_map(|line| line.split_once("  ")) {
+            let found = hex::encode(Sha256::digest(std::fs::read(folder.join(file))?));
+            ensure!(found == hash, "{file} is not the one in the list");
+        }
+        println!("its own list: {}", hex::encode(Sha256::digest(&list)));
     }
     Ok(())
 }

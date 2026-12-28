@@ -64,7 +64,14 @@
             "game": "mp.revive",
             "file": "revived-loadscreen.exe",
             "arguments": ["--revived", "--revived-folder", "{folder}"],
-            "modules": "mods"
+            "modules": "mods",
+            "download": {
+              "kind": "archive",
+              "from": "https://git.revive.mp/ReVIved/ReVIved-MP/releases/download/v0.1.463-rc3/ReVIved-0.1.463-RC3-Multiplayer-Windows.zip",
+              "version": "0.1.463",
+              "size": 199939066,
+              "sha256": "44ceac69e70f5b97735cd6dc3b5fa0e6b0aa3ad05fca4f5360fe833324fbd108"
+            }
           }
         ]
       },

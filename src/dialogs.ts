@@ -203,7 +203,7 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     const agree = button(t(isUpdate ? "update" : "download"), true, () => void download(offer, acceptUnknown));
     body.replaceChildren(
       el("p", {}, t(isUpdate ? "update.question" : "download.question", about)),
-      el("p", { class: "quote" }, [t("download.signed"), ...size].join(" ")),
+      el("p", { class: "quote" }, [t(offer.is_signed ? "download.signed" : "download.tried"), ...size].join(" ")),
       el(
         "div",
         { class: "actions" },
@@ -278,4 +278,85 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     else void attempt(false);
   };
   void start();
+}
+
+/** Offers modules that are missing, and downloads those that the player wants. */
+export function offerDialog(engine: Engine, names: string[], onDone: () => void) {
+  const { body, close } = openDialog(t("missing.title"), false);
+  const button = (text: string, isPrimary: boolean, onclick: () => void) =>
+    el("button", { type: "button", class: isPrimary ? "primary" : "", onclick }, text);
+  const rows = names.map((name) => {
+    const box = el("input", { type: "checkbox", checked: true, onchange: () => draw() });
+    const about = el("span", { class: "about" }, t("missing.asking"));
+    const element = el("li", {}, el("label", { class: "check" }, box, el("strong", {}, name)), about);
+    return { name, box, about, element, offer: null as Offer | null };
+  });
+  const actions = el("div", { class: "actions" });
+  const wanted = () => rows.filter(({ box, offer }) => box.checked && offer !== null);
+  let isStopped = false;
+  const finish = () => {
+    isStopped = true;
+    close();
+    onDone();
+  };
+  const draw = () => {
+    const size = wanted().reduce((sum, { offer }) => sum + (offer!.size ?? 0), 0);
+    const text = size > 0 ? t("missing.download", { size: megabytes(size) }) : t("download");
+    const agree = button(text, true, () => void download());
+    agree.disabled = wanted().length === 0;
+    actions.replaceChildren(button(t("missing.later"), false, finish), agree);
+  };
+  const ask = async (row: (typeof rows)[number]) => {
+    try {
+      const offer = await engine.offer(null, row.name);
+      row.offer = offer;
+      const size = offer.size === null ? [] : [t("missing.size", { size: megabytes(offer.size) })];
+      row.about.textContent = [offer.version, offer.site, ...size, ...(offer.is_signed ? [] : [t("missing.unsigned")])].join(" · ");
+    } catch (error) {
+      row.about.textContent = describe(toProblem(error).code);
+      row.box.checked = false;
+      row.box.disabled = true;
+    }
+    // The download may have begun already with the others.
+    if (!isRunning) draw();
+  };
+  let isRunning = false;
+  const download = async () => {
+    isRunning = true;
+    const list = wanted();
+    for (const { box } of rows) box.disabled = true;
+    const stop = () => {
+      void engine.stopDownload();
+      finish();
+    };
+    actions.replaceChildren(button(t("cancel"), false, stop));
+    let hasFailed = false;
+    for (const { name, about, box, offer } of list) {
+      const bar = el("progress", { "aria-label": name });
+      const amount = el("span", {});
+      const show = ({ done, total }: Progress) => {
+        amount.textContent = t("download.progress", { done: megabytes(done), total: total === null ? "?" : megabytes(total) });
+        if (total !== null) [bar.max, bar.value] = [total, done];
+      };
+      show({ done: 0, total: offer!.size });
+      about.replaceChildren(bar, amount);
+      try {
+        await engine.download(null, name, show);
+        if (isStopped) return;
+        about.textContent = t("module.ready");
+      } catch (error) {
+        if (isStopped) return;
+        hasFailed = true;
+        box.checked = false;
+        about.textContent = describe(toProblem(error).code);
+      }
+    }
+    if (!hasFailed) return finish();
+    const again = button(t("close"), true, finish);
+    actions.replaceChildren(again);
+    again.focus();
+  };
+  body.replaceChildren(el("p", {}, t("missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
+  draw();
+  for (const row of rows) void ask(row);
 }

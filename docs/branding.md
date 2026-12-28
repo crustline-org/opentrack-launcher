@@ -160,7 +160,7 @@ Put your starter with everything it needs into a folder `extra` at the top of th
 
 #### A download
 
-If the module is not on the computer, the launcher offers to download it when the player joins a server that needs it. It asks first and says what comes from where, and how large it is.
+If the module is not on the computer, the launcher offers to download it. It does so once at the start, in one dialog with all modules that are missing, and again when the player joins a server that needs it. It always asks first and says what comes from where, and how large it is.
 
 ```json
 "download": {
@@ -173,14 +173,24 @@ If the module is not on the computer, the launcher offers to download it when th
 
 | Field | Meaning |
 |---|---|
-| `kind` | How the authors publish their files. `fastermp` or `americasm` |
-| `from` | Over HTTPS. For `fastermp`, the folder with `update.json`. For `americasm`, the repository with the releases, such as `https://git.gtahub.st/Vonsek/AmericasM` |
+| `kind` | How the authors publish their files. `fastermp`, `americasm`, `vimp` or `archive` |
+| `from` | Over HTTPS. For `fastermp`, the folder with `update.json`. For `americasm`, the repository with the releases, such as `https://git.gtahub.st/Vonsek/AmericasM`. For `vimp`, the one on GitHub. For `archive`, the file itself |
 | `key` | Their public key. The launcher uses only files that they have signed with it |
-| `oldest` | The oldest version that a server can ask for, because old ones have known mistakes. A number for `fastermp`, and three such as `"6.0.0"` for `americasm` |
+| `oldest` | The oldest version that a server can ask for, because old ones have known mistakes. A number for `fastermp`, and three such as `"6.0.0"` for the others |
+
+An `archive` is one ZIP file, for authors who do not sign. It has no `key` and no `oldest`, but these:
+
+| Field | Meaning |
+|---|---|
+| `version` | Such as `"0.1.463"` |
+| `size` | Of the file, in bytes |
+| `sha256` | Of the file. The launcher uses no other one, so players get exactly the version that you have tried |
+
+Players get a newer one with the next release of your launcher. If everything in the archive is in one folder, that folder is left out.
 
 - **No server and no Hub can name an address or a key.** Both come only from your brand. A server can say in its announcement which version it needs, as the `component` of its [`compat`](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-core/src/compat.rs): with the `name` of the module, and build 214 of FasterMP as version `214.0.0`. Without a `max`, or without any of it, the player gets the newest version.
 - **Each version has its own folder** in the data of the launcher, below `modules`, so servers with different versions do not disturb each other. A version stays there until somebody deletes its folder.
-- **Updates.** FasterMP updates itself. For AmericasM, the launcher looks before each start whether there is a newer version, and the player can also play without it.
+- **Updates.** FasterMP updates itself. For the others, the launcher looks before each start whether there is a newer version, and the player can also play without it.
 - **A copy of the player's own comes first.** The launcher neither changes nor checks it.
 
 The starter gets these arguments, then your own, then `--report --` and the command of the layer:

@@ -8,21 +8,22 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use url::Url;
 
-use super::{Hash, MAX_TEXT, Needed, Release, Remote, below, client, hex_of, small};
+use super::{
+    HOPS, Hash, MAX_LIBRARY, MAX_TEXT, Needed, Proven, Release, Remote, below, client, hex_of,
+    small,
+};
 
 /// On the site and in the folder.
 pub const FILES: [&str; 2] = ["americasm.asi", "americasm-signatures.toml"];
 /// What the signatures begin with.
 const PURPOSE: &[u8] = b"AMERICASM-ASI-RELEASE-V1\0";
 /// Of the list of releases, with everything that is said about them.
-const MAX_LIST: usize = 4 * 1024 * 1024;
-/// The files lie on another server than the list.
-const HOPS: usize = 3;
+pub const MAX_LIST: usize = 4 * 1024 * 1024;
 
-/// One of the list.
+/// One of the list, as Gitea and GitHub write it.
 #[derive(Debug, Deserialize)]
-struct Listed {
-    tag_name: String,
+pub struct Listed {
+    pub tag_name: String,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -31,7 +32,7 @@ struct Listed {
 }
 
 #[derive(Debug, Deserialize)]
-struct Asset {
+pub struct Asset {
     name: String,
     size: u64,
 }
@@ -47,12 +48,12 @@ struct Proof {
 
 impl Listed {
     /// `None` for something else than a finished version.
-    fn version(&self) -> Option<Version> {
+    pub fn version(&self) -> Option<Version> {
         let version = self.tag_name.strip_prefix('v')?.parse().ok()?;
         (!self.draft && !self.prerelease).then_some(version)
     }
 
-    fn size(&self, name: &str) -> Option<u64> {
+    pub fn size(&self, name: &str) -> Option<u64> {
         let asset = self.assets.iter().find(|asset| asset.name == name);
         asset.map(|asset| asset.size)
     }
@@ -112,10 +113,11 @@ pub async fn find(
         let (signed, hash) = check(&proof, name, key)?;
         ensure!(signed == version, "this is another version");
         files.push(Remote {
-            name,
+            name: name.into(),
             url: below(&folder, &[name])?,
             hash,
             size: listed.size(name),
+            most: MAX_LIBRARY,
         });
         proofs.push((proof_of(name), proof));
     }
@@ -127,13 +129,11 @@ pub async fn find(
     })
 }
 
-pub fn proven(
-    read: impl Fn(&str) -> Option<Vec<u8>>,
-    key: &VerifyingKey,
-) -> Option<(Version, Hash)> {
+pub fn proven(read: impl Fn(&str) -> Option<Vec<u8>>, key: &VerifyingKey) -> Option<Proven> {
     let [library, other] = FILES.map(|file| check(&read(&proof_of(file))?, file, key).ok());
     let (library, other) = library.zip(other)?;
-    (library.0 == other.0).then_some(library)
+    let (version, hash) = library;
+    (version == other.0).then_some(Proven { version, hash })
 }
 
 #[cfg(test)]

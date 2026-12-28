@@ -9,7 +9,9 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 use url::Url;
 
-use super::{Hash, MAX_TEXT, Needed, Release, Remote, below, client, hex_of, small};
+use super::{
+    Hash, MAX_LIBRARY, MAX_TEXT, Needed, Proven, Release, Remote, below, client, hex_of, small,
+};
 
 const MANIFEST: &str = "update.json";
 const SIGNATURE: &str = "update.sig";
@@ -63,16 +65,18 @@ pub async fn find(from: &Url, key: &VerifyingKey, oldest: u32, needed: Needed) -
     let [library, host_name] = FILES;
     let files = vec![
         Remote {
-            name: library,
+            name: library.into(),
             url: below(&folder, &[library])?,
             hash: Hash::Sha256(hex_of(&manifest.sha256)?),
             size: None,
+            most: MAX_LIBRARY,
         },
         Remote {
-            name: host_name,
+            name: host_name.into(),
             url: below(&top, &[host_name])?,
             hash: Hash::Sha256(host),
             size: None,
+            most: MAX_LIBRARY,
         },
     ];
     Ok(Release {
@@ -83,13 +87,13 @@ pub async fn find(from: &Url, key: &VerifyingKey, oldest: u32, needed: Needed) -
     })
 }
 
-pub fn proven(
-    read: impl Fn(&str) -> Option<Vec<u8>>,
-    key: &VerifyingKey,
-) -> Option<(Version, Hash)> {
+pub fn proven(read: impl Fn(&str) -> Option<Vec<u8>>, key: &VerifyingKey) -> Option<Proven> {
     let manifest = check(&read(MANIFEST)?, &read(SIGNATURE)?, key).ok()?;
     let hash = Hash::Sha256(hex_of(&manifest.sha256).ok()?);
-    Some((Version(manifest.build, 0, 0), hash))
+    Some(Proven {
+        version: Version(manifest.build, 0, 0),
+        hash,
+    })
 }
 
 /// Holds FasterMP on this build, or lets it update itself again.

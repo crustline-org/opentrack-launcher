@@ -30,6 +30,8 @@ export interface Settings {
   added_layers: string[];
   /** Files of modules that the player has chosen, by the names of the modules. */
   clients: Record<string, string>;
+  /** Names of the modules that were offered for download, to ask only once. */
+  offered: string[];
   phrase_saved: boolean;
 }
 
@@ -140,6 +142,8 @@ export interface Offer {
   site: string;
   /** In bytes, if the site says so. */
   size: number | null;
+  /** The authors sign their files. Otherwise the brand says which one it is. */
+  is_signed: boolean;
 }
 
 /** In bytes. */

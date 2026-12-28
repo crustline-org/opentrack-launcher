@@ -1,4 +1,4 @@
-//! A site on this computer that publishes builds as FasterMP and AmericasM do.
+//! A site on this computer that publishes builds as the multiplayers do.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -115,6 +115,36 @@ impl Site {
         self.replace(&list[1..], &Value::from(known).to_string());
     }
 
+    /// Puts a ZIP file at `some.zip` and returns it.
+    pub fn archive(&self, entries: &[(&str, &str)]) -> Vec<u8> {
+        let archive = zip(entries);
+        let path = "/downloads/some.zip".into();
+        self.files.lock().unwrap().insert(path, archive.clone());
+        archive
+    }
+
+    /// Adds one of VI:MP.
+    pub fn archive_release(&self, version: &str) {
+        let folder = format!("some/repository/releases/download/v{version}");
+        let name = format!("VI-MP-v{version}-windows-x64");
+        let archive = zip(&[(&format!("{name}/vimp.asi"), &format!("asi {version}"))]);
+        let sums = format!(
+            "{}  {name}.zip\r\n\r\nFiles:\r\n",
+            hex::encode(Sha256::digest(&archive))
+        );
+        let signature = hex::encode(self.key.sign(sums.as_bytes()).to_bytes());
+        self.replace(&format!("{folder}/SHA256SUMS.txt"), &sums);
+        self.replace(&format!("{folder}/SHA256SUMS.txt.sig"), &signature);
+        let list = "/repos/some/repository/releases";
+        let assets = json!([{ "name": format!("{name}.zip"), "size": archive.len() }]);
+        let mut files = self.files.lock().unwrap();
+        files.insert(format!("/{folder}/{name}.zip"), archive);
+        let known = files.get(list).map(|known| known.as_slice());
+        let mut known: Vec<Value> = serde_json::from_slice(known.unwrap_or(b"[]")).unwrap();
+        known.push(json!({ "tag_name": format!("v{version}"), "assets": assets }));
+        files.insert(list.into(), Value::from(known).to_string().into_bytes());
+    }
+
     pub fn put(&self, file: &str, text: &str) {
         self.replace(&format!("downloads/{file}"), text);
     }
@@ -166,4 +196,14 @@ fn answer(mut stream: TcpStream, files: &Files) -> std::io::Result<()> {
         stream.write_all(&file)?;
     }
     Ok(())
+}
+
+fn zip(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in entries {
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file(*name, options).unwrap();
+        archive.write_all(text.as_bytes()).unwrap();
+    }
+    archive.finish().unwrap().into_inner()
 }

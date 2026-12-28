@@ -8,6 +8,7 @@ use std::path::Path;
 
 use opentrack_launcher_engine::{Code, Engine, Problem, Progress, Settings, Stage};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 mod site;
@@ -333,6 +334,49 @@ async fn a_downloaded_module_gets_its_updates() {
     settings.clients.clear();
     engine.change_settings(&settings).await.unwrap();
     assert_eq!(engine.update(None, None).await, None);
+}
+
+#[tokio::test]
+async fn an_archive_goes_into_the_game_with_its_folder() {
+    let site = Site::new();
+    let archive = site.archive(&[("One/one.exe", "program"), ("One/mods/one.dll", "library")]);
+    let computer = Computer::new();
+    let mut brand = brand();
+    let client = &mut brand["game"]["start"]["starter"]["clients"][0];
+    client["file"] = json!("one.exe");
+    client["modules"] = json!("mods");
+    client["arguments"] = json!(["--client", "{file}", "--folder", "{folder}"]);
+    client["download"] = json!({
+        "kind": "archive", "from": format!("{}/some.zip", site.address), "version": "1.2.3",
+        "size": archive.len(), "sha256": hex::encode(Sha256::digest(&archive)),
+    });
+    computer.write("brand/brand.json", &brand.to_string());
+    let engine = computer.engine().await;
+    let offer = engine.offer(None, None).await.unwrap();
+    assert_eq!((offer.version.as_str(), offer.is_signed), ("1.2.3", false));
+    let file = engine.download(None, None, |_| {}).await.unwrap();
+    let script = "printf '%s\\n' \"$@\" > \"$0.seen\"; echo running";
+    let (_, played) = computer.play(None, script).await;
+    played.unwrap();
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    let folder = file.parent().unwrap().display();
+    assert!(seen.contains(&format!("--folder\n{folder}\n")));
+
+    // VI:MP publishes archives too, but signs them.
+    site.archive_release("0.3.9");
+    let client = &mut brand["game"]["start"]["starter"]["clients"][0];
+    client["file"] = json!("vimp.asi");
+    client["download"] = json!({ "kind": "vimp", "from": site.repository, "key": site.key() });
+    computer.write("brand/brand.json", &brand.to_string());
+    let engine = computer.reopen();
+    engine.download(None, None, |_| {}).await.unwrap();
+    assert_eq!(engine.update(None, None).await, None);
+    site.archive_release("0.3.10");
+    let update = engine.update(None, None).await.unwrap();
+    assert_eq!(
+        (update.version.as_str(), update.is_signed),
+        ("0.3.10", true)
+    );
 }
 
 /// What the starter heard about the other module.

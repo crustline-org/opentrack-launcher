@@ -20,6 +20,7 @@ export class ModulesPage {
     const { isSearching } = installation;
     const ready = look.clients.filter(({ name }) => installation.files(name).length > 0).length;
     const state = isSearching ? t("modules.searching") : t("modules.ready", { ready, all: look.clients.length });
+    const missing = installation.toDownload();
     const search = () => {
       this.wrong.clear();
       void installation.search();
@@ -32,10 +33,21 @@ export class ModulesPage {
         { class: "heading" },
         el("div", {}, el("h1", {}, t("modules")), el("p", { role: "status" }, state)),
         el(
-          "button",
-          { type: "button", class: "primary", disabled: isSearching, onclick: search },
-          icon("refresh"),
-          t(isSearching ? "searching" : "modules.search"),
+          "div",
+          { class: "actions" },
+          missing.length > 0 &&
+            el(
+              "button",
+              { type: "button", class: "primary", onclick: () => this.context.offer(missing) },
+              icon("download"),
+              t("modules.download"),
+            ),
+          el(
+            "button",
+            { type: "button", class: missing.length > 0 ? "" : "primary", disabled: isSearching, onclick: search },
+            icon("refresh"),
+            t(isSearching ? "searching" : "modules.search"),
+          ),
         ),
       ),
       el("div", { class: isSearching ? "rail busy" : "rail", "aria-hidden": "true" }),

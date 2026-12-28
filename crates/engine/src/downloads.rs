@@ -2,7 +2,8 @@
 //!
 //! The address and the key of the authors come from the brand, never from a
 //! server or a Hub: a server only says which version it needs. The authors sign
-//! which files belong to a version, and nothing is used before that is checked.
+//! which files belong to a version, or the brand names the hash of the one that
+//! its own authors have tried. Nothing is used before that is checked.
 //!
 //! Each version has a folder of its own. The signatures are written last, so a
 //! folder without them is not complete.
@@ -23,7 +24,9 @@ use sha2::{Digest as _, Sha256};
 use url::Url;
 
 mod americasm;
+mod archive;
 mod fastermp;
+mod vimp;
 
 const CONNECT: Duration = Duration::from_secs(20);
 /// Between two pieces. A slow line may take long for the whole file.
@@ -32,6 +35,8 @@ const STALL: Duration = Duration::from_secs(30);
 const MAX_TEXT: usize = 4096;
 /// Of a library. FasterMP has the same limit.
 const MAX_LIBRARY: u64 = 64 * 1024 * 1024;
+/// The files may lie on another server than the one in the brand.
+const HOPS: usize = 3;
 /// How often the player hears about the progress, in bytes.
 const STEP: u64 = 512 * 1024;
 
@@ -60,6 +65,27 @@ pub enum Source {
         #[serde(default = "first")]
         oldest: Version,
     },
+    #[serde(rename = "vimp")]
+    ViMp {
+        /// The repository with the releases, on GitHub.
+        from: Url,
+        #[serde(deserialize_with = "key")]
+        key: VerifyingKey,
+        #[serde(default = "first")]
+        oldest: Version,
+    },
+    /// One version as a ZIP file, for authors who do not sign.
+    #[serde(rename = "archive")]
+    Archive {
+        /// The file.
+        from: Url,
+        version: Version,
+        /// In bytes.
+        size: u64,
+        /// Of the file, 64 hexadecimal digits.
+        #[serde(deserialize_with = "sha256")]
+        sha256: [u8; 32],
+    },
 }
 
 /// Which versions a server lets in. Build N of FasterMP is the version N.0.0.
@@ -79,6 +105,8 @@ pub struct Offer {
     pub site: String,
     /// In bytes, if the site says so.
     pub size: Option<u64>,
+    /// The authors sign their files. Otherwise the brand says which one it is.
+    pub is_signed: bool,
 }
 
 /// In bytes.
@@ -98,13 +126,22 @@ pub struct Release {
     client: Client,
 }
 
+/// How the version in a folder was proven.
+struct Proven {
+    version: Version,
+    /// Of the file that goes into the game.
+    hash: Hash,
+}
+
 /// A file that is only used if it is the one that the authors have signed.
 struct Remote {
-    name: &'static str,
+    name: String,
     url: Url,
     hash: Hash,
-    /// If the list of releases says so.
+    /// If the brand or the list of releases says so.
     size: Option<u64>,
+    /// In bytes.
+    most: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +160,9 @@ enum Hasher {
 pub struct Store<'a> {
     pub folder: PathBuf,
     pub source: &'a Source,
+    /// The one that goes into the game, and those that have to be beside it.
+    pub file: &'a Path,
+    pub with: &'a [PathBuf],
 }
 
 impl Default for Needed {
@@ -192,12 +232,18 @@ impl Source {
         Ok(())
     }
 
-    /// The first one goes into the game, and the others have to be beside it.
-    pub fn files(&self) -> [&'static str; 2] {
+    /// The first one goes into the game, and the other has to be beside it.
+    /// `None` for an archive, of which the brand can name any file.
+    pub fn files(&self) -> Option<[&'static str; 2]> {
         match self {
-            Self::FasterMp { .. } => fastermp::FILES,
-            Self::AmericasM { .. } => americasm::FILES,
+            Self::FasterMp { .. } => Some(fastermp::FILES),
+            Self::AmericasM { .. } => Some(americasm::FILES),
+            Self::ViMp { .. } | Self::Archive { .. } => None,
         }
+    }
+
+    pub fn is_signed(&self) -> bool {
+        !matches!(self, Self::Archive { .. })
     }
 
     /// Looks what is on the site, and downloads no library.
@@ -209,6 +255,13 @@ impl Source {
             Self::AmericasM { from, key, oldest } => {
                 americasm::find(from, key, *oldest, needed).await
             }
+            Self::ViMp { from, key, oldest } => vimp::find(from, key, *oldest, needed).await,
+            Self::Archive {
+                from,
+                version,
+                size,
+                sha256,
+            } => archive::release(from, *version, *size, *sha256),
         };
         let release = release?;
         ensure!(
@@ -228,7 +281,7 @@ impl Source {
     pub fn label(&self, version: Version) -> String {
         match self {
             Self::FasterMp { .. } => version.0.to_string(),
-            Self::AmericasM { .. } => version.to_string(),
+            _ => version.to_string(),
         }
     }
 
@@ -238,17 +291,20 @@ impl Source {
 
     fn from(&self) -> &Url {
         match self {
-            Self::FasterMp { from, .. } | Self::AmericasM { from, .. } => from,
+            Self::FasterMp { from, .. }
+            | Self::AmericasM { from, .. }
+            | Self::ViMp { from, .. }
+            | Self::Archive { from, .. } => from,
         }
     }
 
-    /// The version in this folder and the hash of its first file, if the authors
-    /// have signed them.
-    fn proven(&self, folder: &Path) -> Option<(Version, Hash)> {
+    /// The version in this folder, if it was checked.
+    fn proven(&self, folder: &Path) -> Option<Proven> {
         let read = |file: &str| fs::read(folder.join(file)).ok();
         match self {
             Self::FasterMp { key, .. } => fastermp::proven(read, key),
             Self::AmericasM { key, .. } => americasm::proven(read, key),
+            Self::ViMp { .. } | Self::Archive { .. } => archive::proven(read),
         }
     }
 }
@@ -285,7 +341,7 @@ impl Release {
         let (mut hash, mut length) = (remote.hash.start(), 0);
         while let Some(chunk) = answer.chunk().await? {
             length += chunk.len() as u64;
-            ensure!(length <= MAX_LIBRARY, "{url} is too large");
+            ensure!(length <= remote.most, "{url} is too large");
             hash.update(&chunk);
             target
                 .write_all(&chunk)
@@ -296,7 +352,7 @@ impl Release {
         target.sync_all()?;
         ensure!(
             hash.finish() == remote.hash,
-            "{url} is not the file that the authors have signed"
+            "{url} is not the file that was checked"
         );
         Ok(())
     }
@@ -309,9 +365,9 @@ impl Store<'_> {
         let mut versions: Vec<_> = entries
             .filter_map(|entry| {
                 let folder = entry.path();
-                let (version, _) = self.source.proven(&folder)?;
+                let Proven { version, .. } = self.source.proven(&folder)?;
                 let is_own = entry.file_name().to_str()? == self.source.label(version);
-                let mut files = self.source.files().into_iter();
+                let mut files = self.with.iter().map(PathBuf::as_path).chain([self.file]);
                 let is_whole = files.all(|file| folder.join(file).is_file());
                 (is_own && is_whole).then_some((version, folder))
             })
@@ -321,9 +377,8 @@ impl Store<'_> {
     }
 
     pub fn files(&self) -> Vec<PathBuf> {
-        let [library, _] = self.source.files();
         let versions = self.versions().into_iter();
-        versions.map(|(_, folder)| folder.join(library)).collect()
+        versions.map(|(_, folder)| folder.join(self.file)).collect()
     }
 
     /// The newest one that was downloaded.
@@ -349,18 +404,16 @@ impl Store<'_> {
         if let Source::FasterMp { .. } = self.source {
             fastermp::pin(&folder, needed.max.map(|_| version.0))?;
         }
-        let [library, _] = self.source.files();
-        Ok(Some(folder.join(library)))
+        Ok(Some(folder.join(self.file)))
     }
 
     fn is_unchanged(&self, folder: &Path) -> bool {
-        let [library, _] = self.source.files();
-        let file = fs::read(folder.join(library)).ok();
-        let signed = self.source.proven(folder);
-        signed.zip(file).is_some_and(|((_, signed), file)| {
-            let mut hash = signed.start();
+        let file = fs::read(folder.join(self.file)).ok();
+        let proven = self.source.proven(folder);
+        proven.zip(file).is_some_and(|(proven, file)| {
+            let mut hash = proven.hash.start();
             hash.update(&file);
-            hash.finish() == signed
+            hash.finish() == proven.hash
         })
     }
 
@@ -374,7 +427,8 @@ impl Store<'_> {
         let folder = self.folder.join(self.source.label(release.version));
         fs::create_dir_all(&folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
-        for (name, _) in &release.proofs {
+        let names = release.proofs.iter().map(|(name, _)| name.as_str());
+        for name in names.chain([archive::NOTE]) {
             let proof = folder.join(name);
             if proof.exists() {
                 fs::remove_file(&proof)
@@ -396,7 +450,7 @@ impl Store<'_> {
         };
         let mut done = 0;
         for remote in &release.files {
-            let file = folder.join(remote.name);
+            let file = folder.join(&remote.name);
             let fetched = release.fetch(remote, &file, &mut done, &mut report);
             if let Err(error) = fetched.await {
                 // Nothing that is not checked stays where the game could find it.
@@ -408,8 +462,14 @@ impl Store<'_> {
             let proof = folder.join(name);
             fs::write(&proof, text).with_context(|| format!("cannot write {}", proof.display()))?;
         }
-        let [library, _] = self.source.files();
-        Ok(folder.join(library))
+        if self.source.files().is_none() {
+            let (folder, file) = (folder.clone(), self.file.to_owned());
+            let version = release.version;
+            // This takes some seconds.
+            let unpack = move || archive::unpack(&folder, &file, version);
+            tokio::task::spawn_blocking(unpack).await??;
+        }
+        Ok(folder.join(self.file))
     }
 }
 
@@ -430,6 +490,8 @@ fn client(from: &Url, hops: usize) -> Result<Client> {
         .read_timeout(STALL)
         // Otherwise the size of the files is not known.
         .no_gzip()
+        // GitHub answers nobody without a name.
+        .user_agent("crustline-launcher")
         .build()?;
     Ok(client)
 }
@@ -483,6 +545,11 @@ fn key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<VerifyingKey, D::Er
     key.ok_or_else(|| de::Error::custom("\"key\" is an Ed25519 key of 64 hexadecimal digits"))
 }
 
+fn sha256<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Error> {
+    let text = String::deserialize(deserializer)?;
+    hex_of(text).map_err(|_| de::Error::custom("\"sha256\" has 64 hexadecimal digits"))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use crustline_core::compat::Component;
@@ -497,7 +564,10 @@ pub(crate) mod tests {
         let mut clients = brand.game.start.clients().iter();
         let client = clients.find(|client| client.name == name).unwrap();
         match client.download.as_ref().unwrap() {
-            Source::FasterMp { key, .. } | Source::AmericasM { key, .. } => *key,
+            Source::FasterMp { key, .. }
+            | Source::AmericasM { key, .. }
+            | Source::ViMp { key, .. } => *key,
+            Source::Archive { .. } => unreachable!("an archive has no key"),
         }
     }
 
@@ -529,6 +599,20 @@ pub(crate) mod tests {
         serde_json::from_value(text).unwrap()
     }
 
+    fn files(source: &Source) -> [PathBuf; 2] {
+        source.files().unwrap().map(PathBuf::from)
+    }
+
+    fn store<'a>(folder: PathBuf, source: &'a Source, files: &'a [PathBuf; 2]) -> Store<'a> {
+        let [file, with] = files;
+        Store {
+            folder,
+            source,
+            file,
+            with: std::slice::from_ref(with),
+        }
+    }
+
     fn exactly(build: u32) -> Needed {
         Needed {
             min: Version(build, 0, 0),
@@ -546,10 +630,8 @@ pub(crate) mod tests {
         let site = Site::new();
         let source = source(&site, &site.key());
         let place = tempfile::tempdir().unwrap();
-        let store = Store {
-            folder: place.path().join("app.fastermp"),
-            source: &source,
-        };
+        let with = files(&source);
+        let store = store(place.path().join("app.fastermp"), &source, &with);
         let any = Needed::default();
         let read = |file: &Path| fs::read_to_string(file).unwrap();
         assert_eq!(store.take(any, None).unwrap(), None);
@@ -586,16 +668,14 @@ pub(crate) mod tests {
         let site = Site::new();
         let own = source(&site, &site.key());
         let place = tempfile::tempdir().unwrap();
-        let store = Store {
-            folder: place.path().into(),
-            source: &own,
-        };
+        let with = files(&own);
+        let store = store(place.path().into(), &own, &with);
         let problem = async |needed| format!("{:#}", download(&store, needed).await.unwrap_err());
         assert!(problem(exactly(199)).await.contains("too old"));
         assert!(problem(exactly(203)).await.contains("best one"));
 
         site.put("builds/201/sixm.dll", "something else");
-        assert!(problem(exactly(201)).await.contains("have signed"));
+        assert!(problem(exactly(201)).await.contains("was checked"));
         assert!(!place.path().join("201").join("sixm.dll").exists());
         assert_eq!(store.take(exactly(201), None).unwrap(), None);
 
@@ -628,6 +708,86 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn an_archive_is_unpacked_if_it_is_the_one_in_the_brand() {
+        let site = Site::new();
+        let archive = site.archive(&[
+            ("Some-1.2.3/some.exe", "program"),
+            ("Some-1.2.3/mods/some.dll", "library"),
+        ]);
+        let source = |sha256: &str| -> Source {
+            let text = serde_json::json!({
+                "kind": "archive", "from": format!("{}/some.zip", site.address),
+                "version": "1.2.3", "size": archive.len(), "sha256": sha256,
+            });
+            serde_json::from_value(text).unwrap()
+        };
+        let place = tempfile::tempdir().unwrap();
+        let with = [PathBuf::from("mods/some.dll")];
+        let store_of = |source| Store {
+            folder: place.path().into(),
+            source,
+            file: Path::new("some.exe"),
+            with: &with,
+        };
+
+        let other = source(&"0".repeat(64));
+        let store = store_of(&other);
+        let error = download(&store, Needed::default()).await.unwrap_err();
+        assert!(error.to_string().contains("was checked"));
+        assert!(store.files().is_empty());
+        let left = fs::read_dir(place.path().join("1.2.3")).unwrap().count();
+        assert_eq!(left, 0);
+
+        let own = source(&hex::encode(Sha256::digest(&archive)));
+        let store = store_of(&own);
+        let file = download(&store, Needed::default()).await.unwrap();
+        assert!(file.ends_with("1.2.3/some.exe"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "program");
+        assert_eq!(store.files(), std::slice::from_ref(&file));
+        assert!(!place.path().join("1.2.3").join(archive::FILE).exists());
+        assert!(download(&store, exactly(2)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_archive_of_vi_mp_has_to_be_in_the_signed_list() {
+        let site = Site::new();
+        for version in ["0.3.9", "0.3.10"] {
+            site.archive_release(version);
+        }
+        let source = serde_json::json!({
+            "kind": "vimp", "from": site.repository, "key": site.key(), "oldest": "0.3.9",
+        });
+        let source: Source = serde_json::from_value(source).unwrap();
+        let place = tempfile::tempdir().unwrap();
+        let store = Store {
+            folder: place.path().into(),
+            source: &source,
+            file: Path::new("vimp.asi"),
+            with: &[],
+        };
+        let file = download(&store, Needed::default()).await.unwrap();
+        assert!(file.ends_with("0.3.10/vimp.asi"));
+        assert_eq!(fs::read_to_string(file).unwrap(), "asi 0.3.10");
+        assert_eq!(store.newest(), Some(Version(0, 3, 10)));
+
+        // An old release under a new name is signed, but its list names another file.
+        let link = |version: &str, file: &str| {
+            format!("some/repository/releases/download/v{version}/{file}")
+        };
+        for file in ["SHA256SUMS.txt", "SHA256SUMS.txt.sig"] {
+            let files = site.files.lock().unwrap();
+            let old = files[&format!("/{}", link("0.3.9", file))].clone();
+            drop(files);
+            site.replace(&link("0.3.10", file), &String::from_utf8(old).unwrap());
+        }
+        let error = source.find(Needed::default()).await.err().unwrap();
+        assert!(error.to_string().contains("does not name"), "{error}");
+        site.replace(&link("0.3.10", "SHA256SUMS.txt"), "something else");
+        let error = source.find(Needed::default()).await.err().unwrap();
+        assert!(error.to_string().contains("have not signed"), "{error}");
+    }
+
+    #[tokio::test]
     async fn a_release_of_americasm_is_chosen_from_the_list() {
         let site = Site::new();
         for version in ["6.3.1", "6.10.0", "6.4.0"] {
@@ -639,10 +799,8 @@ pub(crate) mod tests {
         });
         let source: Source = serde_json::from_value(source).unwrap();
         let place = tempfile::tempdir().unwrap();
-        let store = Store {
-            folder: place.path().into(),
-            source: &source,
-        };
+        let with = files(&source);
+        let store = store(place.path().into(), &source, &with);
         let read = |file: PathBuf| fs::read_to_string(file).unwrap();
         let old = Version(6, 3, 1);
         let exact = Needed {
@@ -679,7 +837,7 @@ pub(crate) mod tests {
             max: Some(changed),
         };
         let error = download(&store, changed).await.unwrap_err();
-        assert!(error.to_string().contains("have signed"));
+        assert!(error.to_string().contains("was checked"));
         assert_eq!(store.take(changed, None).unwrap(), None);
     }
 }
