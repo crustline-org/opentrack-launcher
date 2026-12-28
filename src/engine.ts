@@ -53,7 +53,7 @@ export interface Installed {
   games: Game[];
   layers: Layer[];
   /** Every module of the brand, and where copies of it are. The first one is used. */
-  clients: { name: string; files: string[] }[];
+  clients: { name: string; files: string[]; is_downloaded: boolean }[];
   is_complete: boolean;
 }
 
@@ -190,8 +190,8 @@ export interface Engine {
   offer(server: string | null, client: string | null): Promise<Offer>;
   /** A newer version of a module that was downloaded before, or `null`. */
   update(server: string | null, client: string | null): Promise<Offer | null>;
-  /** Only after the player has agreed. */
-  download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<void>;
+  /** Only after the player has agreed. Returns the file that is now there. */
+  download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<string>;
   stopDownload(): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;

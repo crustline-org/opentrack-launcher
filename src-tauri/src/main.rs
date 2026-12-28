@@ -192,7 +192,7 @@ async fn download(
     server: Option<String>,
     client: Option<String>,
     on_progress: Channel<Progress>,
-) -> Result<()> {
+) -> Result<PathBuf> {
     let report = move |progress| {
         // The window may have been closed.
         let _ = on_progress.send(progress);

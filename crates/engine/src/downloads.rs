@@ -364,13 +364,13 @@ impl Store<'_> {
         })
     }
 
-    /// Downloads a version. `stop` ends it early.
+    /// Downloads a version and returns its first file. `stop` ends it early.
     pub async fn put(
         &self,
         release: &Release,
         stop: &AtomicBool,
         on_progress: impl Fn(Progress),
-    ) -> Result<()> {
+    ) -> Result<PathBuf> {
         let folder = self.folder.join(self.source.label(release.version));
         fs::create_dir_all(&folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
@@ -408,7 +408,8 @@ impl Store<'_> {
             let proof = folder.join(name);
             fs::write(&proof, text).with_context(|| format!("cannot write {}", proof.display()))?;
         }
-        Ok(())
+        let [library, _] = self.source.files();
+        Ok(folder.join(library))
     }
 }
 
@@ -535,7 +536,7 @@ pub(crate) mod tests {
         }
     }
 
-    async fn download(store: &Store<'_>, needed: Needed) -> Result<()> {
+    async fn download(store: &Store<'_>, needed: Needed) -> Result<PathBuf> {
         let release = store.source.find(needed).await?;
         store.put(&release, &AtomicBool::new(false), |_| {}).await
     }

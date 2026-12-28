@@ -136,6 +136,8 @@ pub struct InstalledClient {
     pub name: String,
     /// Where copies of it are, the one that is used first.
     pub files: Vec<PathBuf>,
+    /// The launcher has downloaded the first one.
+    pub is_downloaded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -341,9 +343,14 @@ impl Engine {
             }
             _ => Vec::new(),
         };
-        let clients = start.clients().iter().map(|client| InstalledClient {
-            name: client.name.clone(),
-            files: self.client_files(client, &settings),
+        let clients = start.clients().iter().map(|client| {
+            let files = self.client_files(client, &settings);
+            let first = files.first();
+            InstalledClient {
+                name: client.name.clone(),
+                is_downloaded: first.is_some_and(|file| file.starts_with(self.downloads())),
+                files,
+            }
         });
         let clients: Vec<_> = clients.collect();
         let has_layer = layers.iter().any(|layer| layer.is_ready);
@@ -585,22 +592,33 @@ impl Engine {
     }
 
     /// Downloads the module for this server from the site of its authors. Only
-    /// after the player has agreed.
+    /// after the player has agreed. Returns the file that is now there.
     pub async fn download(
         &self,
         server: Option<&str>,
         client: Option<&str>,
         on_progress: impl Fn(Progress),
-    ) -> Result<()> {
+    ) -> Result<PathBuf> {
         // A game that runs may use the files.
         let _game = self.game.try_lock().map_err(|_| Code::Busy)?;
         self.is_stopped.store(false, Ordering::Relaxed);
         let (client, source) = self.downloadable(server, client).await?;
         let store = self.store(client).ok_or(Code::ClientMissing)?;
-        let release = source.find(self.needed(server, client).await).await;
-        let release = release.map_err(failed)?;
+        let needed = self.needed(server, client).await;
+        let release = source.find(needed).await.map_err(failed)?;
         let put = store.put(&release, &self.is_stopped, on_progress);
-        put.await.map_err(failed)
+        let file = put.await.map_err(failed)?;
+        // An update takes the place of the version that the player has chosen.
+        let _files = self.files.lock().await;
+        let mut settings = self.settings()?;
+        if needed.is_open()
+            && let Some(chosen) = settings.clients.get_mut(&client.name)
+            && chosen.starts_with(&store.folder)
+        {
+            chosen.clone_from(&file);
+            settings.write(&self.settings_path())?;
+        }
+        Ok(file)
     }
 
     /// Ends the download that runs, if there is one.

@@ -269,13 +269,16 @@ async fn a_module_that_is_not_there_is_downloaded() {
     let told = RefCell::new(Vec::new());
     let on_progress = |progress: Progress| told.borrow_mut().push(progress.done);
     let downloaded = engine.download(Some(SERVER), None, on_progress).await;
-    downloaded.unwrap();
+    let downloaded = downloaded.unwrap().display().to_string();
     assert_eq!(told.into_inner(), [0, 19]);
 
     let (_, played) = computer.play(Some(SERVER), script).await;
     played.unwrap();
     let file = computer.path("data/com.example.launcher/modules/org.example.one/202/sixm.dll");
+    assert_eq!(downloaded, file);
     assert_eq!(fs::read_to_string(&file).unwrap(), library(202));
+    let installed = computer.reopen().installed(false).await.unwrap();
+    assert!(installed.clients[0].is_downloaded);
     let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
     assert!(seen.contains(&format!("--client\n{file}\n")));
 
@@ -305,8 +308,11 @@ async fn a_downloaded_module_gets_its_updates() {
     let engine = computer.engine().await;
     // Playing asks for it, so there is nothing to update yet.
     assert_eq!(engine.update(None, None).await, None);
-    engine.download(None, None, |_| {}).await.unwrap();
+    let old = engine.download(None, None, |_| {}).await.unwrap();
     assert_eq!(engine.update(None, None).await, None);
+    let mut settings = engine.player().await.unwrap().settings;
+    settings.clients.insert("One".into(), old);
+    engine.change_settings(&settings).await.unwrap();
 
     site.release("6.4.0");
     let update = engine.update(None, None).await.unwrap();
@@ -314,14 +320,18 @@ async fn a_downloaded_module_gets_its_updates() {
     // The old one can still be used.
     let (_, played) = computer.play(None, "echo running").await;
     played.unwrap();
-    engine.download(None, None, |_| {}).await.unwrap();
+    let new = engine.download(None, None, |_| {}).await.unwrap();
     assert_eq!(engine.update(None, None).await, None);
+    let mut settings = engine.player().await.unwrap().settings;
+    assert_eq!(settings.clients["One"], new);
 
     // Nobody waits for a site that does not answer, or gets an update for a
     // copy of their own.
     site.release("6.5.0");
     computer.write("americasm.asi", "");
     computer.write("americasm-signatures.toml", "");
+    settings.clients.clear();
+    engine.change_settings(&settings).await.unwrap();
     assert_eq!(engine.update(None, None).await, None);
 }
 

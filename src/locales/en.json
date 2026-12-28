@@ -154,6 +154,7 @@
   "module.missing_text": "Install the module, and the launcher will find it by itself.",
   "module.copies": "Copies found",
   "module.folder": "Choose folder",
+  "module.download_text": "Get the newest version from its authors",
   "module.other_folder": "Other folder",
   "module.not_there": "{name} is not in this folder. Choose the one that contains its files.",
   "module.servers": "Projects: {projects} · Servers: {servers}",

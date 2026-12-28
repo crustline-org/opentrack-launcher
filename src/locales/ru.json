@@ -154,6 +154,7 @@
   "module.missing_text": "Установите модуль, и лаунчер найдёт его сам.",
   "module.copies": "Найдено копий",
   "module.folder": "Указать папку",
+  "module.download_text": "Взять новую версию у авторов",
   "module.other_folder": "Другая папка",
   "module.not_there": "В этой папке нет {name}. Выберите папку, в которой лежат его файлы.",
   "module.servers": "Проекты: {projects} · Серверы: {servers}",

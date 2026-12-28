@@ -62,6 +62,10 @@ export class Installation {
     return this.found.clients.find((client) => client.name === name)?.files ?? [];
   }
 
+  isDownloaded(name: string): boolean {
+    return this.found.clients.some((client) => client.name === name && client.is_downloaded);
+  }
+
   get game() {
     return this.found.games.find(({ is_chosen }) => is_chosen) ?? null;
   }

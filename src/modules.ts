@@ -70,6 +70,8 @@ export class ModulesPage {
       files.length > 1
         ? el("label", { class: "copies" }, `${t("module.copies")}: ${number(files.length)}`, copies)
         : el("p", { class: "path" }, file !== undefined ? folder(file) : missing);
+    const download = () =>
+      this.context.play({ id: null, name, client: name, picture: null, onDownloaded: (file) => void this.choose(name, file) });
     const open = () => this.context.play({ id: null, name, client: name, picture: null });
     return el(
       "article",
@@ -87,6 +89,10 @@ export class ModulesPage {
           icon("folder"),
           t(file !== undefined ? "module.other_folder" : "module.folder"),
         ),
+        hasDownload &&
+          !isSearching &&
+          !installation.isDownloaded(name) &&
+          el("button", { type: "button", title: t("module.download_text"), onclick: download }, icon("download"), t("download")),
         look.starts_alone &&
           file !== undefined &&
           el("button", { type: "button", title: t("open_game.text"), onclick: open }, t("open_game")),

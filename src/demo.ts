@@ -250,6 +250,7 @@ export function demo(options: URLSearchParams): Engine {
         await after(null, 100);
       }
       [isDownloaded, isUpdated] = [true, true];
+      return "C:\\Users\\Alex\\modules\\214\\sixm.dll";
     },
     stopDownload: async () => {
       isStopped = true;
@@ -286,7 +287,7 @@ export function demo(options: URLSearchParams): Engine {
       const installed: Installed = {
         games: hasGame ? games.map((game, index) => ({ ...game, is_chosen: folder ? game.directory === folder : index === 0 })) : [],
         layers: !options.has("plain") ? layers.map((layer) => ({ ...layer, is_chosen: layer.program === chosen })) : [],
-        clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index) })),
+        clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index), is_downloaded: files(name, index)[0]?.includes("\\modules\\") ?? false })),
         is_complete: wasSearched,
       };
       return after(installed, search ? 3000 : DELAY);

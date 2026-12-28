@@ -143,6 +143,8 @@ export interface Goal {
   /** Only without an id: the module. */
   client: string | null;
   picture: HTMLElement | null;
+  /** Only downloads the module, and starts nothing. */
+  onDownloaded?: (file: string) => void;
 }
 
 /** Signs in and starts the game. `onFix` opens the page where a problem can be solved. */
@@ -206,9 +208,10 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
         "div",
         { class: "actions" },
         button(t("cancel"), false, close),
-        isUpdate
-          ? button(t("update.later"), false, () => void attempt(acceptUnknown))
-          : button(t("fix.modules_own"), false, () => fix("modules")),
+        !goal.onDownloaded &&
+          (isUpdate
+            ? button(t("update.later"), false, () => void attempt(acceptUnknown))
+            : button(t("fix.modules_own"), false, () => fix("modules"))),
         agree,
       ),
     );
@@ -255,13 +258,20 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     show({ done: 0, total: offer.size });
     body.replaceChildren(text, bar, amount, el("div", { class: "actions" }, button(t("cancel"), false, stop)));
     try {
-      await engine.download(goal.id, goal.client, show);
-      if (!isStopped) await attempt(acceptUnknown);
+      const file = await engine.download(goal.id, goal.client, show);
+      if (isStopped) return;
+      if (goal.onDownloaded) {
+        close();
+        goal.onDownloaded(file);
+      } else {
+        await attempt(acceptUnknown);
+      }
     } catch (error) {
       if (!isStopped) failed(toProblem(error), () => void download(offer, acceptUnknown));
     }
   };
   const start = async () => {
+    if (goal.onDownloaded) return ask(false);
     body.replaceChildren(el("p", { role: "status" }, t("download.asking")));
     const update = await engine.update(goal.id, goal.client).catch(() => null);
     if (update) question(update, true, false);
