@@ -24,6 +24,10 @@ use crate::text::clean;
 const REST: Duration = Duration::from_secs(1);
 /// The end of what the starter writes about its errors.
 const MAX_ERRORS: usize = 4096;
+/// How a starter ends that does not know one of our arguments, because it is older
+/// than the launcher, and what it writes then. It has not started the game.
+const MISUSED: i32 = 2;
+const UNKNOWN_ARGUMENT: &str = "unexpected argument '--";
 
 /// What the player wants to start.
 pub struct Wish<'a> {
@@ -35,6 +39,8 @@ pub struct Wish<'a> {
     /// The other modules of the brand, with their files if they are there. The
     /// player can move to their servers from inside the game.
     pub others: Vec<(&'a Client, Option<PathBuf>)>,
+    /// The newest list of approved servers that this launcher knows.
+    pub approved: Option<PathBuf>,
 }
 
 /// The game and what runs it.
@@ -72,6 +78,9 @@ pub fn command(
     option("--nickname", wish.nickname.into());
     if let Some(history) = &brand.history {
         option("--history", history.as_str().into());
+    }
+    if let Some(approved) = &wish.approved {
+        option("--approved", approved.into());
     }
     if let Some(server) = wish.server {
         option("--join", server.into());
@@ -276,10 +285,12 @@ impl Running {
         let errors = self.errors.lock().map(|errors| errors.clone());
         let errors = errors.unwrap_or_default();
         let errors = String::from_utf8_lossy(&errors);
-        Err(Problem::new(
-            Code::GameFailed,
-            format!("{status}\n{errors}").trim(),
-        ))
+        let code = if status.code() == Some(MISUSED) && errors.contains(UNKNOWN_ARGUMENT) {
+            Code::ModuleOutdated
+        } else {
+            Code::GameFailed
+        };
+        Err(Problem::new(code, format!("{status}\n{errors}").trim()))
     }
 }
 

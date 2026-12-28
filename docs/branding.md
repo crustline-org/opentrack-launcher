@@ -28,6 +28,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 | `network` | 16 hexadecimal digits |
 | `hubs` | `https://192.0.2.1:8443#<HubID>`. With the HubID, nobody else can answer in its place |
 | `servers` | ServerIDs in the order in which players see them |
+| `approved` | Instead of `servers`, [a list that you sign](#a-list-that-you-can-change) |
 | `history` | `https://` address of a collector that publishes how many players there were. Without it, there are no charts |
 | `updates` | See [below](#updates). Without it, players install new versions themselves |
 | `game` | See [below](#the-game) |
@@ -223,6 +224,7 @@ The starter gets these arguments, then your own, then `--report --` and the comm
 | `--game`, `--title` | The `game` of the module, and the path of the program of the game |
 | `--nickname` | What the player wants to be called |
 | `--history` | As in `brand.json`, if it is there |
+| `--approved` | A file with [your signed list](#a-list-that-you-can-change), if `approved` is there. Check its signature, because anybody can change the file |
 | `--join` | ServerID, if the player has chosen a server in the launcher |
 | The `arguments` of the module | See above |
 | `--mods-variable` | The `modules_variable` of the layer, if it has one and the starter loads the module |
@@ -232,6 +234,30 @@ The starter gets these arguments, then your own, then `--report --` and the comm
 With `--also`, the starter can show the servers of all modules and start the game again with another module when the player moves.
 
 It writes one line to its standard output for each step: `finding`, `signing-in`, `starting` and `running`. If something is wrong, it writes `problem`, one of `no-chip`, `no-player`, `not-found`, `refused`, `not-ready` (the owner has not finished setting up the server), `incomplete` (something for joining is missing) and `unreachable`, and a text for the player, and ends with a code other than 0. The starter runs until the player leaves the game.
+
+A newer launcher may pass arguments that your starter does not know. Do not ignore them: end with the code 2 and write `unexpected argument '--name'` to the standard error output, as clap does in Rust. The player then reads that the module is too old.
+
+## A list that you can change
+
+Anybody can put a server into the network and claim any number of players for it. With `servers`, your players see only what you have chosen, but each change needs a new release. With `approved`, you sign the list, and launchers get the new one within minutes:
+
+```json
+"approved": {
+  "from": ["https://example.org/approved.json"],
+  "keys": ["036254a820fb82e2903ee154455875d230429efdbe0ebb055fbcafbc2da950318e"],
+  "file": "approved.json"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `from` | Where the newest list is. With several addresses, one is enough. None of them can change the list, only hold back a newer one |
+| `keys` | P-256 keys of those who may sign, as SEC1 in hexadecimal digits. One signature is enough, so a second key can be a spare one |
+| `file` | A copy in the folder `brand`, for players who cannot reach `from` |
+
+[`crust-release approve`](https://github.com/crustline-org/crustline-core/blob/main/release/README.md#approved-servers) signs the list. A launcher never goes back to an older list, and keeps the last one for a start without `from`. **Without any list it shows no server**, so sign the first one before the release.
+
+The list says which servers are shown and in which order. Names, pictures and players are still the word of each server.
 
 ## Change more than the brand
 

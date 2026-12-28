@@ -128,6 +128,7 @@
   "problem.client_missing": "The multiplayer module for this server is not on this computer. Install it or choose its folder:",
   "problem.client_to_download": "The multiplayer module for this server has to be downloaded first.",
   "problem.download_failed": "The module could not be downloaded. Try again, or install it yourself and choose its folder.",
+  "problem.module_outdated": "The module that shows the servers in the game is older than this launcher. Ask for the new one where you got the launcher.",
   "problem.module_missing": "A file is missing that brings the game to the server. Check that the launcher was unpacked completely.",
   "problem.busy": "A game is already being started or running.",
   "problem.other": "Something went wrong.",

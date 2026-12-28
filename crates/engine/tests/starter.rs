@@ -154,6 +154,11 @@ async fn problems_of_the_starter_are_told_apart() {
     assert_eq!(problem.code, Code::GameFailed);
     assert!(problem.detail.contains("no such layer"), "{problem}");
 
+    // What clap writes in a starter that does not know `--approved` yet.
+    let old = r#"echo "error: unexpected argument '--approved' found" >&2; exit 2"#;
+    let (_, played) = computer.play(None, old).await;
+    assert_eq!(played.unwrap_err().code, Code::ModuleOutdated);
+
     // Something that the game leaves behind holds the output open.
     let (_, played) = computer.play(None, "echo running; sleep 60 & exit 3").await;
     assert_eq!(played.unwrap_err().code, Code::GameFailed);

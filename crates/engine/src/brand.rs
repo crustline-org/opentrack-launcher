@@ -14,6 +14,7 @@ use crustline_client::helper::VARIABLE;
 use crustline_core::record::{Network, SubjectId};
 use crustline_net::hub::HubAddress;
 use crustline_net::outgoing::AddressRange;
+use opentrack_approved::Key;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use url::Url;
 
@@ -57,6 +58,9 @@ pub struct Brand {
     /// Shows only these servers, in this order. Empty shows all.
     #[serde(default, deserialize_with = "server_ids")]
     pub servers: Vec<SubjectId>,
+    /// The same, but the owner can change the list after the release.
+    #[serde(default)]
+    pub approved: Option<Approved>,
     pub game: Game,
     /// Where a collector publishes how many players there were, such as
     /// `https://example.org/data`. Hubs keep no history.
@@ -69,6 +73,19 @@ pub struct Brand {
     /// Only for tests in a local network.
     #[serde(default, deserialize_with = "parsed")]
     pub allow_networks: Vec<AddressRange>,
+}
+
+/// A list of servers that the owner has signed, see `opentrack_approved`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approved {
+    /// Where the newest one is. Each of these is enough.
+    pub from: Vec<Url>,
+    /// Of those who may sign it. One signature is enough.
+    pub keys: Vec<Key>,
+    /// In the folder of the brand, for players who cannot reach `from`.
+    #[serde(default)]
+    pub file: Option<PathBuf>,
 }
 
 /// The colours to start from.
@@ -269,12 +286,6 @@ impl Game {
     }
 }
 
-/// Whether nobody on the way can read or change what comes from there.
-fn is_safe(site: &Url) -> bool {
-    let is_local = matches!(site.host_str(), Some("127.0.0.1" | "localhost"));
-    site.scheme() == "https" || site.scheme() == "http" && is_local
-}
-
 fn usual_arguments() -> Vec<String> {
     vec!["run".into(), "{game}".into()]
 }
@@ -353,9 +364,6 @@ impl Brand {
                 link.label
             );
         }
-        if let Some(history) = &self.history {
-            ensure!(is_safe(history), "\"history\" does not start with https://");
-        }
         if let Some(updates) = &self.updates {
             ensure!(
                 is_safe(&updates.from),
@@ -368,8 +376,24 @@ impl Brand {
                 "\"updates\": \"key\" is not a public key of `tauri signer generate`"
             );
         }
+        if let Some(approved) = &self.approved {
+            ensure!(
+                self.servers.is_empty(),
+                "\"servers\" and \"approved\" exclude each other"
+            );
+            ensure!(!approved.keys.is_empty(), "\"approved\" names no key");
+            ensure!(
+                approved.from.iter().all(is_safe),
+                "\"approved\" has an address that does not start with https://"
+            );
+        }
+        if let Some(history) = &self.history {
+            ensure!(is_safe(history), "\"history\" does not start with https://");
+        }
         ensure!(!self.game.id.is_empty(), "\"game\": \"id\" is empty");
         let mut files: Vec<_> = self.logo.iter().chain(&self.background).collect();
+        let approved = self.approved.iter();
+        files.extend(approved.filter_map(|approved| approved.file.as_ref()));
         match &self.game.start {
             Start::SanAndreas => {}
             Start::Program {
@@ -469,7 +493,7 @@ impl Brand {
             colors: self.colors.clone(),
             links: self.links.clone(),
             is_configured: self.network.is_some(),
-            has_own_servers: !self.servers.is_empty(),
+            has_own_servers: !self.servers.is_empty() || self.approved.is_some(),
             asks_for_game: self.game.wanted().is_some(),
             uses_layers: matches!(self.game.start, Start::Layer { .. }),
             clients: clients.collect(),
@@ -477,6 +501,12 @@ impl Brand {
             starts_alone: starter.is_some(),
         })
     }
+}
+
+/// Nobody on the way can read or change what comes from there.
+fn is_safe(url: &Url) -> bool {
+    let is_local = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
+    url.scheme() == "https" || url.scheme() == "http" && is_local
 }
 
 /// The files have the names that the authors gave them, and the game names the
@@ -596,8 +626,15 @@ mod tests {
     #[test]
     fn the_brand_of_this_repository_is_correct() {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand");
-        let look = Brand::read(&directory).unwrap().look(&directory).unwrap();
+        let brand = Brand::read(&directory).unwrap();
+        let look = brand.look(&directory).unwrap();
         assert!(look.logo.unwrap().starts_with("data:image/svg+xml;base64,"));
+        // Without a good signature, all launchers would show no servers.
+        let approved = brand.approved.unwrap();
+        let file = fs::read(directory.join(approved.file.unwrap())).unwrap();
+        let network = brand.network.unwrap().0;
+        let list = opentrack_approved::List::read(&file, &approved.keys, network).unwrap();
+        assert!(!list.servers.is_empty());
     }
 
     #[test]
