@@ -1,0 +1,4 @@
+{
+ "signed": "{\"network\":\"0011223344556677\",\"version\":1798483283,\"servers\":[{\"id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"name\":\"\u0417\u0435\u043b\u0451\u043d\u044b\u0439 \u043e\u0441\u0442\u0440\u043e\u0432\"},{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"Two\"}]}",
+ "signature": "304402201b48522aad144fe6b792017c1f5fe194a066257d8cf33c759c0fd5349c629f59022060d80a45ab45586e979305ff15d20b5ba949d65ac573ef49327f374c3027045a"
+}
