@@ -52,6 +52,8 @@ pub enum Code {
     LayerUnfit,
     /// A part of the launcher that goes into the game is not there.
     ModuleMissing,
+    /// It is there, but older than this launcher.
+    ModuleOutdated,
     /// The multiplayer module of this server is not on the computer.
     ClientMissing,
     /// The same, or a build of it that the server does not take, and the

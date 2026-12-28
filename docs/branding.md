@@ -213,6 +213,8 @@ With `--also`, the starter can show the servers of all modules and start the gam
 
 It writes one line to its standard output for each step: `finding`, `signing-in`, `starting` and `running`. If something is wrong, it writes `problem`, one of `no-chip`, `no-player`, `not-found`, `refused`, `not-ready` (the owner has not finished setting up the server), `incomplete` (something for joining is missing) and `unreachable`, and a text for the player, and ends with a code other than 0. The starter runs until the player leaves the game.
 
+A newer launcher may pass arguments that your starter does not know. Do not ignore them: end with the code 2 and write `unexpected argument '--name'` to the standard error output, as clap does in Rust. The player then reads that the module is too old.
+
 ## A list that you can change
 
 Anybody can put a server into the network and claim any number of players for it. With `servers`, your players see only what you have chosen, but each change needs a new release. With `approved`, you sign the list, and launchers get the new one within minutes:
