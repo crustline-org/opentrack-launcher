@@ -72,6 +72,13 @@
               "size": 199939066,
               "sha256": "44ceac69e70f5b97735cd6dc3b5fa0e6b0aa3ad05fca4f5360fe833324fbd108"
             }
+          },
+          {
+            "name": "VI-MP",
+            "game": "app.vimp",
+            "file": "vimp.asi",
+            "with": ["ViceHook.dll", "vimp.exe", "vimp_stream.dll"],
+            "arguments": ["--vimp", "{folder}"]
           }
         ]
       },
