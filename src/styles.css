@@ -1494,6 +1494,25 @@ input[type="checkbox"] {
   border-color: var(--accent);
 }
 
+dialog progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.offers {
+  display: grid;
+  gap: 14px;
+}
+
+.offers .about {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0 30px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 .going + .actions:empty {
   display: none;
 }

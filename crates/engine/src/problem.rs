@@ -54,6 +54,13 @@ pub enum Code {
     ModuleMissing,
     /// The multiplayer module of this server is not on the computer.
     ClientMissing,
+    /// The same, or a build of it that the server does not take, and the
+    /// launcher can download the right one. [`Engine::offer`] says more.
+    ///
+    /// [`Engine::offer`]: crate::Engine::offer
+    ClientToDownload,
+    /// The download did not succeed or was stopped.
+    DownloadFailed,
     /// Another game is being started or is running.
     Busy,
     Other,

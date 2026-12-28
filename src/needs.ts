@@ -50,7 +50,7 @@ export function needs(look: Look, player: Player, installation: Installation): H
   const clients = look.clients.map(({ name }) => {
     const [file] = installation.files(name);
     if (file !== undefined) return line("good", name, folder(file));
-    return line("open", name, t(installation.isSearching ? "searching" : "client.not_found"));
+    return line("open", name, t(installation.isSearching ? "searching" : installation.hasDownload(name) ? "client.download" : "client.not_found"));
   });
   return [...gameLines(look, installation), ...clients, ...chipLines(player)];
 }

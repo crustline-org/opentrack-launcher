@@ -1,8 +1,8 @@
 import { el } from "./dom";
-import type { Engine, Player, Problem, Stage } from "./engine";
+import type { Engine, Offer, Player, Progress, Problem, Stage } from "./engine";
 import { toProblem } from "./engine";
 import { loader } from "./loader";
-import { describe, t } from "./texts";
+import { describe, megabytes, t } from "./texts";
 
 /** Problems whose detail is meant for the player and not only for experts. */
 const EXPLAINED = new Set(["refused", "does_not_fit", "client_missing", "layer_unfit"]);
@@ -144,6 +144,8 @@ export interface Goal {
   /** Only without an id: the module. */
   client: string | null;
   picture: HTMLElement | null;
+  /** Only downloads the module, and starts nothing. */
+  onDownloaded?: (file: string) => void;
 }
 
 /** Signs in and starts the game. `onFix` opens the page where a problem can be solved. */
@@ -179,6 +181,7 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
       close();
     } catch (error) {
       const problem = toProblem(error);
+      if (problem.code === "client_to_download") return void ask(acceptUnknown);
       const page = FIXES[problem.code];
       const isQuestion = problem.code === "unknown_fit";
       const isFinal = problem.code === "refused" || problem.code === "does_not_fit";
@@ -196,5 +199,168 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
     }
     onPlayed();
   };
-  void attempt(false);
+
+  /** `isUpdate`: there is an older version, and the game can start with it. */
+  const question = (offer: Offer, isUpdate: boolean, acceptUnknown: boolean) => {
+    const about = { name: offer.name, version: offer.version, site: offer.site };
+    const size = offer.size === null ? [] : [t("download.size", { size: megabytes(offer.size) })];
+    const agree = button(t(isUpdate ? "update" : "download"), true, () => void download(offer, acceptUnknown));
+    body.replaceChildren(
+      el("p", {}, t(isUpdate ? "update.question" : "download.question", about)),
+      el("p", { class: "quote" }, [t(offer.is_signed ? "download.signed" : "download.tried"), ...size].join(" ")),
+      el(
+        "div",
+        { class: "actions" },
+        button(t("cancel"), false, close),
+        !goal.onDownloaded &&
+          (isUpdate
+            ? button(t("update.later"), false, () => void attempt(acceptUnknown))
+            : button(t("fix.modules_own"), false, () => fix("modules"))),
+        agree,
+      ),
+    );
+    agree.focus();
+  };
+
+  /** The module comes from its authors only if the player wants that. */
+  const ask = async (acceptUnknown: boolean) => {
+    body.replaceChildren(el("p", { role: "status" }, t("download.asking")), el("div", { class: "actions" }, button(t("cancel"), false, close)));
+    try {
+      question(await engine.offer(goal.id, goal.client), false, acceptUnknown);
+    } catch (error) {
+      failed(toProblem(error), () => void ask(acceptUnknown));
+    }
+  };
+
+  const failed = (problem: Problem, again: () => void) =>
+    body.replaceChildren(
+      problemView(problem),
+      el(
+        "div",
+        { class: "actions" },
+        button(t("close"), false, close),
+        button(t("fix.modules"), false, () => fix("modules")),
+        button(t("again"), true, again),
+      ),
+    );
+
+  const download = async (offer: Offer, acceptUnknown: boolean) => {
+    let isStopped = false;
+    const stop = () => {
+      isStopped = true;
+      close();
+      void engine.stopDownload();
+    };
+    const text = el("p", {}, t("download.running", { name: offer.name, version: offer.version }));
+    const amount = el("p", { class: "quote" });
+    const bar = el("progress", { "aria-label": t("download") });
+    const show = ({ done, total }: Progress) => {
+      const values = { done: megabytes(done), total: total === null ? "?" : megabytes(total) };
+      amount.textContent = t("download.progress", values);
+      if (total !== null) [bar.max, bar.value] = [total, done];
+    };
+    show({ done: 0, total: offer.size });
+    body.replaceChildren(text, bar, amount, el("div", { class: "actions" }, button(t("cancel"), false, stop)));
+    try {
+      const file = await engine.download(goal.id, goal.client, show);
+      if (isStopped) return;
+      if (goal.onDownloaded) {
+        close();
+        goal.onDownloaded(file);
+      } else {
+        await attempt(acceptUnknown);
+      }
+    } catch (error) {
+      if (!isStopped) failed(toProblem(error), () => void download(offer, acceptUnknown));
+    }
+  };
+  const start = async () => {
+    if (goal.onDownloaded) return ask(false);
+    body.replaceChildren(el("p", { role: "status" }, t("download.asking")));
+    const update = await engine.update(goal.id, goal.client).catch(() => null);
+    if (update) question(update, true, false);
+    else void attempt(false);
+  };
+  void start();
+}
+
+/** Offers modules that are missing, and downloads those that the player wants. */
+export function offerDialog(engine: Engine, names: string[], onDone: () => void) {
+  const { body, close } = openDialog(t("missing.title"), false);
+  const button = (text: string, isPrimary: boolean, onclick: () => void) =>
+    el("button", { type: "button", class: isPrimary ? "primary" : "", onclick }, text);
+  const rows = names.map((name) => {
+    const box = el("input", { type: "checkbox", checked: true, onchange: () => draw() });
+    const about = el("span", { class: "about" }, t("missing.asking"));
+    const element = el("li", {}, el("label", { class: "check" }, box, el("strong", {}, name)), about);
+    return { name, box, about, element, offer: null as Offer | null };
+  });
+  const actions = el("div", { class: "actions" });
+  const wanted = () => rows.filter(({ box, offer }) => box.checked && offer !== null);
+  let isStopped = false;
+  const finish = () => {
+    isStopped = true;
+    close();
+    onDone();
+  };
+  const draw = () => {
+    const size = wanted().reduce((sum, { offer }) => sum + (offer!.size ?? 0), 0);
+    const text = size > 0 ? t("missing.download", { size: megabytes(size) }) : t("download");
+    const agree = button(text, true, () => void download());
+    agree.disabled = wanted().length === 0;
+    actions.replaceChildren(button(t("missing.later"), false, finish), agree);
+  };
+  const ask = async (row: (typeof rows)[number]) => {
+    try {
+      const offer = await engine.offer(null, row.name);
+      row.offer = offer;
+      const size = offer.size === null ? [] : [t("missing.size", { size: megabytes(offer.size) })];
+      row.about.textContent = [offer.version, offer.site, ...size, ...(offer.is_signed ? [] : [t("missing.unsigned")])].join(" · ");
+    } catch (error) {
+      row.about.textContent = describe(toProblem(error).code);
+      row.box.checked = false;
+      row.box.disabled = true;
+    }
+    // The download may have begun already with the others.
+    if (!isRunning) draw();
+  };
+  let isRunning = false;
+  const download = async () => {
+    isRunning = true;
+    const list = wanted();
+    for (const { box } of rows) box.disabled = true;
+    const stop = () => {
+      void engine.stopDownload();
+      finish();
+    };
+    actions.replaceChildren(button(t("cancel"), false, stop));
+    let hasFailed = false;
+    for (const { name, about, box, offer } of list) {
+      const bar = el("progress", { "aria-label": name });
+      const amount = el("span", {});
+      const show = ({ done, total }: Progress) => {
+        amount.textContent = t("download.progress", { done: megabytes(done), total: total === null ? "?" : megabytes(total) });
+        if (total !== null) [bar.max, bar.value] = [total, done];
+      };
+      show({ done: 0, total: offer!.size });
+      about.replaceChildren(bar, amount);
+      try {
+        await engine.download(null, name, show);
+        if (isStopped) return;
+        about.textContent = t("module.ready");
+      } catch (error) {
+        if (isStopped) return;
+        hasFailed = true;
+        box.checked = false;
+        about.textContent = describe(toProblem(error).code);
+      }
+    }
+    if (!hasFailed) return finish();
+    const again = button(t("close"), true, finish);
+    actions.replaceChildren(again);
+    again.focus();
+  };
+  body.replaceChildren(el("p", {}, t("missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
+  draw();
+  for (const row of rows) void ask(row);
 }

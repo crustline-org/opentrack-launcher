@@ -8,6 +8,7 @@ const ICONS = {
   refresh: '<path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/>',
   warning: '<path d="M12 4l9 16H3zM12 10v4M12 17v.1"/>',
   folder: '<path d="M3 7a1 1 0 0 1 1-1h5l2 2.5h9a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   down: '<path d="M5 9l7 7 7-7"/>',
   up: '<path d="M5 15l7-7 7 7"/>',
   link: '<path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/>',

@@ -17,6 +17,7 @@ use crustline_net::outgoing::AddressRange;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use url::Url;
 
+use crate::downloads::Source;
 use crate::game::{Wanted, file_in, join};
 use crate::layers::{Environment, Preset};
 
@@ -177,6 +178,10 @@ pub struct Client {
     /// modules itself.
     #[serde(default)]
     pub is_loaded_by_starter: bool,
+    /// Where the launcher can get it if the player agrees. Without it, the
+    /// player installs the module.
+    #[serde(default)]
+    pub download: Option<Source>,
 }
 
 impl Client {
@@ -284,6 +289,8 @@ pub struct ShownClient {
     pub name: String,
     /// What its servers announce.
     pub game: String,
+    /// The launcher offers to download it.
+    pub has_download: bool,
 }
 
 impl Brand {
@@ -372,6 +379,10 @@ impl Brand {
                             "the client {:?} needs a name and a game of its own",
                             client.name
                         );
+                        if let Some(download) = &client.download {
+                            download.check()?;
+                            check_downloaded(client, download)?;
+                        }
                     }
                 }
                 check_variables(environment.keys())?;
@@ -419,6 +430,7 @@ impl Brand {
         let clients = clients.map(|client| ShownClient {
             name: client.name.clone(),
             game: client.game.clone(),
+            has_download: client.download.is_some(),
         });
         Ok(Look {
             name: self.name.clone(),
@@ -437,6 +449,29 @@ impl Brand {
             starts_alone: starter.is_some(),
         })
     }
+}
+
+/// The files have the names that the authors gave them, and the game names the
+/// folder with the downloads.
+fn check_downloaded(client: &Client, download: &Source) -> Result<()> {
+    let is_plain = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-');
+    ensure!(
+        client.game.bytes().all(is_plain)
+            && !client.game.starts_with('.')
+            && !client.game.ends_with('.'),
+        "the game {:?} has to have only letters, digits, dots and dashes",
+        client.game
+    );
+    if let Some([library, other]) = download.files() {
+        ensure!(
+            client.file == Path::new(library)
+                && client.with.iter().all(|file| file == Path::new(other))
+                && client.modules.is_none(),
+            "the client {:?} has other files than its download",
+            client.name
+        );
+    }
+    Ok(())
 }
 
 fn check_variables<'a>(names: impl Iterator<Item = &'a String>) -> Result<()> {
@@ -550,7 +585,27 @@ mod tests {
             })
         };
         assert!(read(|_| {}).is_ok());
-        let cases: [(Change, &str); 7] = [
+        let cases: [(Change, &str); 9] = [
+            (
+                |start| {
+                    let from = "http://example.org";
+                    let download =
+                        json!({ "kind": "fastermp", "from": from, "key": "00".repeat(32) });
+                    let client = json!({ "name": "One", "game": "one", "file": "sixm.dll", "arguments": [], "download": download });
+                    start["starter"] = json!({ "program": "start.exe", "clients": [client] });
+                },
+                "https://",
+            ),
+            (
+                |start| {
+                    let from = "https://example.org";
+                    let download =
+                        json!({ "kind": "fastermp", "from": from, "key": "00".repeat(32) });
+                    let client = json!({ "name": "One", "game": "one", "file": "a.dll", "arguments": [], "download": download });
+                    start["starter"] = json!({ "program": "start.exe", "clients": [client] });
+                },
+                "other files",
+            ),
             (
                 |start| {
                     let client = |name: &str| json!({ "name": name, "game": "org.example.game", "file": "a.dll", "arguments": [] });

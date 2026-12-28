@@ -29,5 +29,9 @@ export function describe(code: string): string {
 /** A number as people write it in the language of the interface. */
 export const number = (value: number) => value.toLocaleString(document.documentElement.lang);
 
+/** The size of a file, with one digit after the point. */
+export const megabytes = (bytes: number) =>
+  (bytes / 1e6).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 /** A day without the time. */
 export const date = (at: number) => new Date(at).toLocaleDateString(document.documentElement.lang);

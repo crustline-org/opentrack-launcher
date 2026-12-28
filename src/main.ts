@@ -1,7 +1,7 @@
 import "@fontsource-variable/manrope";
 import { group, type Entry, type View } from "./browse";
 import type { Context, Page } from "./context";
-import { type Goal, playDialog, problemView, showPhrase } from "./dialogs";
+import { type Goal, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
 import { el } from "./dom";
 import type { Engine, Look, Player, ServerList, Settings } from "./engine";
 import { connect, toProblem, windowControls } from "./engine";
@@ -108,8 +108,25 @@ class Launcher implements Context {
       // The page with the servers says which modules are missing.
       this.servers.draw();
       if (this.shown !== this.servers) this.shown.draw();
+      this.offerMissing();
     };
     this.build();
+    this.offerMissing();
+  }
+
+  /** Once for each module, as soon as the disks were looked through. */
+  private offerMissing() {
+    const { offered } = this.player.settings;
+    const names = this.installation.toDownload();
+    if (names.every((name) => offered.includes(name)) || document.querySelector(".overlay")) return;
+    this.offer(names);
+  }
+
+  offer(names: string[]) {
+    offerDialog(this.engine, names, () => {
+      const { offered } = this.player.settings;
+      void this.change({ offered: [...new Set([...offered, ...names])] });
+    });
   }
 
   /** Makes the pages, also again for another language. */
@@ -171,7 +188,12 @@ class Launcher implements Context {
   play(goal: Goal) {
     if (this.player.state !== "ready" || !this.player.has_chip) return;
     const fix = (page: Page) => this.go(page === "modules" && this.look.clients.length === 0 ? "settings" : page);
-    playDialog(this.engine, goal, () => void this.refresh(), fix);
+    const onPlayed = () => {
+      void this.refresh();
+      // A module may have been downloaded.
+      void this.installation.reload();
+    };
+    playDialog(this.engine, goal, onPlayed, fix);
   }
 
   async change(change: Partial<Settings>) {
@@ -212,6 +234,8 @@ class Launcher implements Context {
     // Not there yet while somebody is choosing a name.
     this.servers?.update();
     if (this.shown instanceof ModulesPage) this.shown.draw();
+    // Something else may have been open before.
+    if (this.servers) this.offerMissing();
   }
 }
 

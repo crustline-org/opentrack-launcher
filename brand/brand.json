@@ -38,21 +38,40 @@
             "game": "app.fastermp",
             "file": "sixm.dll",
             "with": ["sixm_host.dll"],
-            "arguments": ["--fastermp"]
+            "arguments": ["--fastermp"],
+            "download": {
+              "kind": "fastermp",
+              "from": "https://fastermp.app/downloads",
+              "key": "4ff860b1fac61cad8bddc5d74929ec740df2a81506e20d71ad8309efe26e0377",
+              "oldest": 193
+            }
           },
           {
             "name": "AmericasM",
             "game": "tech.americasm",
             "file": "americasm.asi",
             "with": ["americasm-signatures.toml"],
-            "arguments": ["--americasm"]
+            "arguments": ["--americasm"],
+            "download": {
+              "kind": "americasm",
+              "from": "https://git.gtahub.st/Vonsek/AmericasM",
+              "key": "dbcc7b2b3a2d5cda645c04c7f73132f406e714e7910f0a7185c89ea4bbc7ffea",
+              "oldest": "6.0.0"
+            }
           },
           {
             "name": "ReVIved-MP",
             "game": "mp.revive",
             "file": "revived-loadscreen.exe",
             "arguments": ["--revived", "--revived-folder", "{folder}"],
-            "modules": "mods"
+            "modules": "mods",
+            "download": {
+              "kind": "archive",
+              "from": "https://git.revive.mp/ReVIved/ReVIved-MP/releases/download/v0.1.463-rc3/ReVIved-0.1.463-RC3-Multiplayer-Windows.zip",
+              "version": "0.1.463",
+              "size": 199939066,
+              "sha256": "44ceac69e70f5b97735cd6dc3b5fa0e6b0aa3ad05fca4f5360fe833324fbd108"
+            }
           }
         ]
       },
