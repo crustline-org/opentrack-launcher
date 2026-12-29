@@ -482,6 +482,24 @@ mod tests {
         assert_eq!(list.word(&[0xaa; 32], "game"), Word::Free);
     }
 
+    #[test]
+    fn cards_from_crust_release_can_be_read() {
+        let key = "026af29ace5eef22fc892d66d14e8e162dbe292875f77e977cdf15b161da7faebe";
+        let network = [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
+        let file = include_bytes!("../tests/cards.json");
+        let list = List::read(file, &[key.parse().unwrap()], network).unwrap();
+        assert_eq!(
+            list.pictures[0].as_str(),
+            "https://cdn.example.org/pictures/"
+        );
+        let Word::Card(card) = list.word(&[0xbb; 32], "org.example.game") else {
+            panic!("the card cannot be read");
+        };
+        assert_eq!(card.picture, Some(Hash([0xcc; 32])));
+        assert_eq!(card.screen.as_ref().unwrap().texts, ["One", "Two"]);
+        assert!(list.project(&[0xbb; 32]).is_some());
+    }
+
     /// A newer program may say more about a server.
     #[test]
     fn unknown_fields_do_no_harm() {
