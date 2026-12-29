@@ -1,13 +1,17 @@
 //! The list of servers that the player sees.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crustline_client::catalog::{self, Catalog};
 use crustline_client::hubs::Found;
 use crustline_client::profile::Profile;
-use crustline_core::announcement::{Announcement, Endpoint, Purpose, Transport};
+use crustline_core::announcement::{About, Announcement, Endpoint, Purpose, Transport};
 use crustline_core::compat::{Descriptor, Setup, Verdict, compare};
+use crustline_core::picture::PictureHash;
 use crustline_core::record::SubjectId;
+use opentrack_approved::{self as approved, Word};
 use serde::Serialize;
 
 use crate::brand::Brand;
@@ -41,7 +45,7 @@ pub struct Project {
 }
 
 /// `name`, `players`, `max_players`, `queue`, `languages`, `mode` and the text of a ban
-/// are the word of the server.
+/// are the word of the server, unless the owner of the launcher has signed a card.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Server {
     pub id: String,
@@ -85,39 +89,117 @@ pub enum Fit {
     Unknown,
 }
 
-/// Puts what the Hubs returned and what is saved into one list. With `only`, it has
-/// nothing but these, in this order.
+/// Which servers the owner of the launcher wants to show.
+pub enum Choice {
+    All,
+    /// In this order.
+    Only(Vec<SubjectId>),
+    Approved(Arc<approved::List>),
+}
+
+impl Choice {
+    fn place(&self, id: SubjectId) -> Option<usize> {
+        match self {
+            Self::All => None,
+            Self::Only(only) => only.iter().position(|one| *one == id),
+            Self::Approved(list) => list.place(&id.0),
+        }
+    }
+
+    fn word(&self, id: SubjectId, game: &str) -> Word<'_> {
+        match self {
+            Self::All => Word::Free,
+            Self::Only(_) if self.place(id).is_some() => Word::Free,
+            Self::Only(_) => Word::Hidden,
+            Self::Approved(list) => list.word(&id.0, game),
+        }
+    }
+
+    /// What players may see of an announcement. `None` for nothing.
+    fn shown<'a>(&self, id: SubjectId, said: &'a Announcement) -> Option<Cow<'a, Announcement>> {
+        match self.word(id, &said.game) {
+            Word::Hidden => None,
+            Word::Free => Some(Cow::Borrowed(said)),
+            Word::Card(card) => Some(Cow::Owned(Announcement {
+                name: card.name.clone(),
+                about: About {
+                    languages: card.languages.clone(),
+                    ..about(&card.mode, &card.summary, card.picture)
+                },
+                ..said.clone()
+            })),
+        }
+    }
+
+    /// The same for the project that a server names.
+    fn project(&self, server: &catalog::Server) -> Option<SubjectId> {
+        let id = server.project?;
+        match self.word(server.id, &server.announcement.game) {
+            Word::Card(card) => {
+                let approved = card.project.as_ref();
+                approved
+                    .is_some_and(|project| project.id.0 == id.0)
+                    .then_some(id)
+            }
+            _ => Some(id),
+        }
+    }
+}
+
+fn about(
+    mode: &Option<String>,
+    summary: &Option<String>,
+    picture: Option<approved::Hash>,
+) -> About {
+    About {
+        languages: Vec::new(),
+        mode: mode.clone(),
+        summary: summary.clone(),
+        picture: picture.map(|hash| PictureHash(hash.0)),
+    }
+}
+
+/// Puts what the Hubs returned and what is saved into one list.
 pub fn list(
     brand: &Brand,
-    only: Option<&[SubjectId]>,
+    choice: &Choice,
     setup: &Setup,
     profile: Option<&Profile>,
     history: &History,
     found: &Found,
 ) -> Vec<Server> {
     let games = brand.game.ids();
-    let is_wanted = |id: SubjectId, game: &str| {
-        games.contains(&game) && only.is_none_or(|only| only.contains(&id))
-    };
     let mut servers = BTreeMap::new();
     for (id, saved) in profile.iter().flat_map(|profile| profile.servers()) {
         if let Some(announcement) = saved.announcement()
-            && is_wanted(id, &announcement.game)
+            && games.contains(&announcement.game.as_str())
+            && let Some(shown) = choice.shown(id, &announcement)
         {
-            servers.insert(id.0, saved_server(id, &announcement, setup));
+            servers.insert(id.0, saved_server(id, &shown, setup));
         }
     }
     for server in &found.catalog.servers {
-        if is_wanted(server.id, &server.announcement.game) {
+        let said = &server.announcement;
+        if games.contains(&said.game.as_str())
+            && let Some(shown) = choice.shown(server.id, said)
+        {
             let is_saved = servers.contains_key(&server.id.0);
-            servers.insert(server.id.0, listed_server(server, setup, is_saved));
+            let project = choice.project(server).map(|id| hex::encode(id.0));
+            let hubs = server.hubs.len();
+            let listed = Server {
+                project,
+                hubs,
+                is_saved,
+                ..listed_server(server.id, &shown, setup)
+            };
+            servers.insert(server.id.0, listed);
         }
     }
     let mut servers: Vec<_> = servers.into_iter().collect();
     // The owner's order, and otherwise the servers where people are. A saved
     // server that no Hub lists comes last.
     servers.sort_by_key(|(id, server)| {
-        let place = only.and_then(|only| only.iter().position(|wanted| wanted.0 == *id));
+        let place = choice.place(SubjectId(*id));
         let players = server.players.map_or((1, 0), |players| (0, players));
         (place, players.0, std::cmp::Reverse(players.1))
     });
@@ -131,14 +213,33 @@ pub fn list(
 }
 
 /// The projects of these servers.
-pub fn projects(catalog: &Catalog, history: &History, servers: &[Server]) -> Vec<Project> {
+pub fn projects(
+    catalog: &Catalog,
+    choice: &Choice,
+    history: &History,
+    servers: &[Server],
+) -> Vec<Project> {
     let listed = catalog.projects.iter().map(|listed| {
-        let about = &listed.project.about;
+        let approved = match choice {
+            Choice::Approved(list) => list.project(&listed.id.0),
+            _ => None,
+        };
+        let (name, about) = match approved {
+            Some(tile) => (
+                &tile.name,
+                Cow::Owned(About {
+                    // Codes say nothing that would need an approval.
+                    languages: listed.project.about.languages.clone(),
+                    ..about(&tile.mode, &tile.summary, tile.picture)
+                }),
+            ),
+            None => (&listed.project.name, Cow::Borrowed(&listed.project.about)),
+        };
         let id = hex::encode(listed.id.0);
         Project {
             is_favourite: history.favourites.contains(&id),
             id,
-            name: clean(&listed.project.name),
+            name: clean(name),
             languages: about.languages.clone(),
             mode: about.mode.as_deref().map(clean),
             summary: about.summary.as_deref().map(clean),
@@ -187,16 +288,12 @@ fn saved_server(id: SubjectId, announcement: &Announcement, setup: &Setup) -> Se
     }
 }
 
-fn listed_server(server: &catalog::Server, setup: &Setup, is_saved: bool) -> Server {
-    let announcement = &server.announcement;
+fn listed_server(id: SubjectId, announcement: &Announcement, setup: &Setup) -> Server {
     Server {
         players: Some(announcement.players),
         max_players: Some(announcement.max_players),
         queue: Some(announcement.queue),
-        project: server.project.map(|id| hex::encode(id.0)),
-        hubs: server.hubs.len(),
-        is_saved,
-        ..saved_server(server.id, announcement, setup)
+        ..saved_server(id, announcement, setup)
     }
 }
 
@@ -221,7 +318,6 @@ fn fit(announcement: &Announcement, setup: &Setup) -> (Fit, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use crustline_client::catalog::ListedProject;
-    use crustline_core::announcement::About;
     use crustline_core::project;
 
     use super::*;
@@ -263,9 +359,62 @@ mod tests {
         };
         let mut history = History::default();
         history.set_favourite(&"01".repeat(32), true);
-        let projects = projects(&catalog, &history, &[server]);
+        let projects = projects(&catalog, &Choice::All, &history, &[server]);
         assert!(projects[0].is_favourite);
         let names: Vec<_> = projects.iter().map(|project| &project.name).collect();
         assert_eq!(names, ["One"]);
+    }
+
+    #[test]
+    fn a_card_replaces_the_words_but_not_the_facts() {
+        let said = |game: &str| Announcement {
+            name: "Rude".into(),
+            game: game.into(),
+            endpoints: Vec::new(),
+            players: 5,
+            max_players: 9,
+            queue: 0,
+            compat: None,
+            about: About {
+                mode: Some("Rude".into()),
+                summary: Some("Rude".into()),
+                picture: Some(PictureHash([6; 32])),
+                ..About::default()
+            },
+            project: None,
+            has_join_screen: false,
+        };
+        let card = approved::Card {
+            game: "one".into(),
+            name: "Quiet".into(),
+            summary: Some("By the sea".into()),
+            picture: Some(approved::Hash([7; 32])),
+            ..approved::Card::default()
+        };
+        let server = |id: u8, cards| approved::Server {
+            id: [id; 32],
+            cards,
+        };
+        let choice = Choice::Approved(Arc::new(approved::List {
+            version: 1,
+            servers: vec![server(1, Some(vec![card])), server(2, None)],
+            pictures: Vec::new(),
+        }));
+        let show = |id: u8, game: &str| {
+            let said = said(game);
+            let shown = choice.shown(SubjectId([id; 32]), &said)?;
+            Some(listed_server(
+                SubjectId([id; 32]),
+                &shown,
+                &Setup::default(),
+            ))
+        };
+        let shown = show(1, "one").unwrap();
+        assert_eq!((shown.name.as_str(), shown.players), ("Quiet", Some(5)));
+        assert_eq!(shown.summary.as_deref(), Some("By the sea"));
+        assert_eq!((shown.mode, shown.picture), (None, Some("07".repeat(32))));
+        // A list from before there were cards.
+        assert_eq!(show(2, "one").unwrap().name, "Rude");
+        assert_eq!((show(1, "two"), show(3, "one")), (None, None));
     }
 }

@@ -22,7 +22,7 @@ use crustline_client::profile::Profile;
 use crustline_client::visit::Visited;
 use crustline_core::compat::{Descriptor, Setup};
 use crustline_core::phrase::Entropy;
-use crustline_core::picture::{PictureHash, Size};
+use crustline_core::picture::{Picture, PictureHash, Size};
 use crustline_core::record::{Network, SubjectId};
 use crustline_net::outgoing::resolve;
 use crustline_net::system_clock;
@@ -42,7 +42,7 @@ use crate::layers::{self, Preset, Shown};
 use crate::play::{self, Places, Ready, Stage};
 use crate::problem::{Code, Problem, Result};
 use crate::protection;
-use crate::servers::{self, Fit, List, sign_in_address};
+use crate::servers::{self, Choice, Fit, List, sign_in_address};
 use crate::service::{self, Service, Wanted};
 use crate::settings::Settings;
 use crate::starter::{self, Wish};
@@ -725,7 +725,7 @@ impl Engine {
             _ => None,
         };
         let question = Question::Servers(game);
-        let (answer, only) = tokio::join!(hubs.ask(&question), self.only());
+        let (answer, choice) = tokio::join!(hubs.ask(&question), self.choice());
         let (found, mut problem) = match answer {
             Ok(found) => (found, None),
             Err(error) => {
@@ -740,14 +740,13 @@ impl Engine {
         let history = History::read(&self.history_path());
         let profile = profile.as_ref();
         // Without the list, a server that nobody has approved could be on top.
-        let only = only.unwrap_or_else(|| {
+        let choice = choice.unwrap_or_else(|| {
             let error = anyhow::anyhow!("the list of approved servers cannot be read");
             problem.get_or_insert_with(|| Problem::from_error(Code::NoHub, &error));
-            Some(Vec::new())
+            Choice::Only(Vec::new())
         });
-        let only = only.as_deref();
-        let servers = servers::list(&self.brand, only, &self.setup, profile, &history, &found);
-        let projects = servers::projects(&found.catalog, &history, &servers);
+        let servers = servers::list(&self.brand, &choice, &self.setup, profile, &history, &found);
+        let projects = servers::projects(&found.catalog, &choice, &history, &servers);
         *self.known.lock().await = known(profile, &found);
         if problem.is_none() {
             hubs.remember(Vec::new()).await;
@@ -760,15 +759,17 @@ impl Engine {
         })
     }
 
-    /// The only servers that are shown, in their order. `Some(None)` for all, and
-    /// `None` if the owner has a list, but it cannot be read.
-    async fn only(&self) -> Option<Option<Vec<SubjectId>>> {
+    /// `None` if the owner has a list of approved servers, but it cannot be read.
+    async fn choice(&self) -> Option<Choice> {
         let Some(approval) = &self.approval else {
             let own = &self.brand.servers;
-            return Some((!own.is_empty()).then(|| own.clone()));
+            return Some(if own.is_empty() {
+                Choice::All
+            } else {
+                Choice::Only(own.clone())
+            });
         };
-        let list = approval.lock().await.list().await?;
-        Some(Some(list.servers.iter().copied().map(SubjectId).collect()))
+        approval.lock().await.list().await.map(Choice::Approved)
     }
 
     /// For a server or a whole project.
@@ -778,25 +779,43 @@ impl Engine {
         self.change_history(|history| history.set_favourite(server, is_favourite))
     }
 
-    /// A picture of the list as a `data:` address, by its SHA-256. `None` if no
-    /// Hub has it.
+    /// A picture of the list as a `data:` address, by its SHA-256. `None` if
+    /// nobody has it.
     pub async fn picture(&self, hash: &str) -> Result<Option<String>> {
         let mut bytes = [0; 32];
         hex::decode_to_slice(hash, &mut bytes).context("this is not a SHA-256")?;
+        let picture = self.find_picture(PictureHash(bytes)).await?;
+        Ok(picture.map(|picture| {
+            let kind = picture.format().media_type();
+            let text = BASE64_STANDARD.encode(picture.bytes());
+            format!("data:{kind};base64,{text}")
+        }))
+    }
+
+    async fn find_picture(&self, hash: PictureHash) -> Result<Option<Picture>> {
         let network = self.network()?;
+        let shelf = match &self.approval {
+            Some(approval) => Some(approval.lock().await.shelf()),
+            None => None,
+        };
+        let read = |file: Option<Vec<u8>>| Picture::new(file?, Size::List).ok();
+        if let Some(shelf) = &shelf
+            && let Some(picture) = read(shelf.named(hash.0).await)
+        {
+            return Ok(Some(picture));
+        }
         for address in &self.brand.hubs {
             let hub = HubClient::new(address.clone(), network);
-            let asked = timeout(
-                PICTURE_PATIENCE,
-                hub.picture(PictureHash(bytes), Size::List),
-            );
+            let asked = timeout(PICTURE_PATIENCE, hub.picture(hash, Size::List));
             if let Ok(Ok(Some(picture))) = asked.await {
-                let kind = picture.format().media_type();
-                let text = BASE64_STANDARD.encode(picture.bytes());
-                return Ok(Some(format!("data:{kind};base64,{text}")));
+                return Ok(Some(picture));
             }
         }
-        Ok(None)
+        // The Hubs forget what no server names, such as a picture from before a change.
+        Ok(match shelf {
+            Some(shelf) => read(shelf.beside(hash.0).await),
+            None => None,
+        })
     }
 
     /// How many players there were on all servers of this launcher. `None` if
