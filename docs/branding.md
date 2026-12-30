@@ -257,7 +257,9 @@ Anybody can put a server into the network and claim any number of players for it
 
 [`crust-release approve`](https://github.com/crustline-org/crustline-core/blob/main/release/README.md#approved-servers) signs the list. A launcher never goes back to an older list, and keeps the last one for a start without `from`. **Without any list it shows no server**, so sign the first one before the release.
 
-The list says which servers are shown and in which order. It can also have a card for each server, with the name, the texts and the hashes of the pictures that you have approved, or put in their place. Players then see the card, whatever the server says later, and only players and addresses are still the word of the server. Without a card, everything is.
+The list says which servers are shown and in which order. It can also have a card for each server with the hashes of the pictures that you have approved, or put in their place. No other picture of that server is shown. The texts are the word of the server, unless the card has another one.
+
+With `open`, the list also lets in servers that it does not name. They appear at once, with their own texts, but without pictures and below those that you have approved. A new server with the name of one in the list is not shown until you decide about it. The servers in `refused` are never shown. Their owners can come back with a new identity, so look at new servers from time to time.
 
 If a card names a picture that no Hub has, the launcher looks for a file with its SHA-256 as the name in the folder `pictures` beside each address of `from`. The list can also name other folders, such as that of a CDN, which are asked first.
 
