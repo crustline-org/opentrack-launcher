@@ -17,11 +17,17 @@ use opentrack_launcher_engine::{Code, Engine, Fit, List, Settings, Stage};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 const NETWORK: &str = "0011223344556677";
 const GAME: &str = "org.example.game";
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Any file that is small enough for a list.
+const PICTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../src-tauri/icons/32x32.png"
+);
 
 /// A folder of its own for each program, which ends with the test.
 struct Machine {
@@ -111,7 +117,7 @@ impl World {
         node.start("crustd", &[
             "run", "--hub", &hub_address, "--name", "Driftline \u{202e}Roleplay", "--game", GAME,
             "--address", "127.0.0.1:27015", "--listen", &listen,
-            "--language", "en", "--language", "de", "--mode", "Roleplay",
+            "--language", "en", "--language", "de", "--mode", "Roleplay", "--picture", PICTURE,
         ]);
 
         let launcher = tempfile::tempdir().unwrap();
@@ -335,6 +341,16 @@ async fn only_approved_servers_are_shown() {
     assert_eq!(list.servers[0].picture, None);
     open(5, &[&world.server]);
     assert!(world.engine().servers().await.unwrap().servers.is_empty());
+
+    // The picture comes from the Hub once the list names it.
+    let picture = hex::encode(Sha256::digest(fs::read(PICTURE).unwrap()));
+    let cards = json!([{ "game": game, "picture": picture }]);
+    sign(6, json!({ "id": world.server, "cards": cards }));
+    let engine = world.engine();
+    let list = engine.servers().await.unwrap();
+    assert_eq!(list.servers[0].picture.as_ref(), Some(&picture));
+    let shown = engine.picture(&picture).await.unwrap().unwrap();
+    assert!(shown.starts_with("data:image/png;base64,"));
 }
 
 #[tokio::test]
