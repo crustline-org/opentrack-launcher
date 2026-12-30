@@ -1,9 +1,9 @@
 import "@fontsource-variable/manrope";
 import { group, type Entry, type View } from "./browse";
-import type { Context, Page } from "./context";
+import type { Context, Newer, Page } from "./context";
 import { type Goal, launcherDialog, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
 import { el } from "./dom";
-import type { Engine, Look, NewLauncher, Player, ServerList, Settings } from "./engine";
+import type { Engine, Look, Player, ServerList, Settings, Version } from "./engine";
 import { connect, toProblem, windowControls } from "./engine";
 import { icon, type Icon } from "./icons";
 import { Installation } from "./installed";
@@ -31,7 +31,7 @@ function applyBrand(look: Look) {
 }
 
 /** The name, what `middle` brings, and the buttons that a window has. */
-function titleBar(name: string, logo: string | null, ...middle: HTMLElement[]): HTMLElement {
+function titleBar(name: string, version: string, logo: string | null, ...middle: HTMLElement[]): HTMLElement {
   const control = (action: keyof typeof windowControls, name: Icon) =>
     el("button", { "aria-label": t(`window.${action}`), onclick: () => void windowControls[action]() }, icon(name));
   return el(
@@ -41,7 +41,12 @@ function titleBar(name: string, logo: string | null, ...middle: HTMLElement[]): 
       "div",
       { class: "brand", "data-tauri-drag-region": true },
       logo !== null && el("img", { src: logo, alt: "", "data-tauri-drag-region": true }),
-      el("strong", { "data-tauri-drag-region": true }, name),
+      el(
+        "div",
+        { "data-tauri-drag-region": true },
+        el("strong", { "data-tauri-drag-region": true }, name),
+        version !== "" && el("small", { "data-tauri-drag-region": true }, version),
+      ),
     ),
     ...middle,
     el(
@@ -66,16 +71,16 @@ class Launcher implements Context {
   private servers!: ListPage;
   private shown!: ListPage | ModulesPage | SettingsPage;
   private isLoading = false;
-  /** A newer version of the launcher. */
-  private update: NewLauncher | null = null;
+  readonly newer: Newer = { isLooking: false, hasFailed: false, at: null, update: null };
   /** The version that the player was asked about since the start. */
   private askedAbout = "";
-  private top = titleBar("", null);
+  private top = titleBar("", "", null);
   private readonly body = el("div", { class: "body" });
 
   constructor(
     readonly engine: Engine,
     readonly look: Look,
+    readonly version: Version,
     public player: Player,
   ) {
     this.installation = new Installation(engine, look);
@@ -122,21 +127,40 @@ class Launcher implements Context {
     this.offerMissing();
   }
 
-  private async lookForUpdate() {
-    // Without an answer, the launcher works as before, and asks again later.
-    const update = await this.engine.newLauncher().catch(() => null);
-    if (update === null) return;
-    this.update = update;
-    if (!this.servers) return;
+  async lookForUpdate() {
+    const { newer } = this;
+    if (newer.isLooking || !this.version.updates_itself) return;
+    newer.isLooking = true;
+    this.drawVersion();
+    try {
+      newer.update = await this.engine.newLauncher();
+      newer.at = new Date();
+      newer.hasFailed = false;
+    } catch {
+      // The launcher works as before, and asks again later.
+      newer.hasFailed = true;
+    }
+    newer.isLooking = false;
+    this.drawVersion();
+    if (newer.update === null || !this.servers) return;
     this.drawTop(true);
     this.offerUpdate();
   }
 
+  private drawVersion() {
+    if (this.shown instanceof SettingsPage) this.shown.drawVersion();
+  }
+
   /** Once after each start. The button at the top stays. */
   private offerUpdate() {
-    if (this.update === null || this.update.version === this.askedAbout || document.querySelector(".overlay")) return;
-    this.askedAbout = this.update.version;
-    launcherDialog(this.engine, this.update);
+    const { update } = this.newer;
+    if (update === null || update.version === this.askedAbout || document.querySelector(".overlay")) return;
+    this.askedAbout = update.version;
+    this.showUpdate();
+  }
+
+  showUpdate() {
+    if (this.newer.update) launcherDialog(this.engine, this.newer.update);
   }
 
   /** Once for each module, as soon as the disks were looked through. */
@@ -187,17 +211,19 @@ class Launcher implements Context {
       look.clients.length > 0 && item(t("modules.short"), this.page === "modules", () => this.go("modules")),
       item(t("settings"), this.page === "settings", () => this.go("settings")),
     );
-    const { update } = this;
     const renew =
-      update !== null &&
-      el("button", { class: "primary renew", onclick: () => launcherDialog(this.engine, update) }, t("launcher_update"));
+      this.newer.update !== null &&
+      el("button", { class: "primary renew", onclick: () => this.showUpdate() }, t("launcher_update"));
+    const { number, build, is_release } = this.version;
+    // Trial builds have the number of a release.
+    const version = is_release || build === "" ? number : `${number} · ${build}`;
     const me = el(
       "button",
       { class: "me", title: nickname, onclick: () => this.go("settings") },
       el("span", { class: "avatar", "aria-hidden": "true" }, (nickname[0] ?? "?").toLocaleUpperCase()),
       el("span", {}, nickname),
     );
-    const top = titleBar(look.name, look.logo, ...(hasMenu ? [menu, ...(renew ? [renew] : []), me] : []));
+    const top = titleBar(look.name, version, look.logo, ...(hasMenu ? [menu, ...(renew ? [renew] : []), me] : []));
     this.top.replaceWith(top);
     this.top = top;
   }
@@ -274,12 +300,12 @@ try {
   const engine = await connect();
   const look = await engine.look();
   applyBrand(look);
-  const player = await engine.player();
-  await new Launcher(engine, look, player).start();
+  const [version, player] = await Promise.all([engine.version(), engine.player()]);
+  await new Launcher(engine, look, version, player).start();
 } catch (error) {
   chooseLanguage(null, navigator.languages);
   app.replaceChildren(
-    titleBar(document.title, null),
+    titleBar(document.title, "", null),
     el("main", { class: "page" }, problemView(toProblem(error))),
   );
 }

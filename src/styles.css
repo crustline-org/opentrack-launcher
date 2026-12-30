@@ -333,6 +333,17 @@ button:disabled {
   height: 30px;
 }
 
+.brand strong,
+.brand small {
+  display: block;
+  line-height: 1.2;
+}
+
+.brand small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .title-bar nav {
   flex: 1;
   display: flex;
@@ -1582,5 +1593,20 @@ form .warning {
   .list,
   .bar {
     padding-inline: 20px;
+  }
+}
+
+@media (max-width: 1040px) {
+  .title-bar {
+    gap: 8px;
+  }
+
+  .title-bar .item {
+    padding: 0 6px;
+  }
+
+  .title-bar .renew,
+  .me {
+    padding: 0 8px;
   }
 }

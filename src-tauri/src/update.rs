@@ -25,6 +25,28 @@ pub struct NewLauncher {
     version: String,
 }
 
+/// What this launcher is.
+#[derive(Serialize)]
+pub struct Version {
+    number: String,
+    /// The start of its commit, or nothing if that is not known.
+    build: &'static str,
+    /// Published, and not built to try something.
+    is_release: bool,
+    updates_itself: bool,
+}
+
+#[tauri::command]
+pub fn version(app: AppHandle, launcher: State<'_, Launcher>) -> Result<Version> {
+    Ok(Version {
+        number: app.package_info().version.to_string(),
+        build: env!("LAUNCHER_BUILD"),
+        is_release: option_env!("LAUNCHER_RELEASE") == Some("true"),
+        // Packages for other systems are not published as updates.
+        updates_itself: cfg!(windows) && launcher.engine()?.updates().is_some(),
+    })
+}
+
 fn failed(error: Error) -> Problem {
     Problem::new(Code::UpdateFailed, error)
 }

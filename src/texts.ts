@@ -35,3 +35,7 @@ export const megabytes = (bytes: number) =>
 
 /** A day without the time. */
 export const date = (at: number) => new Date(at).toLocaleDateString(document.documentElement.lang);
+
+/** The time of the day, without seconds. */
+export const time = (at: Date) =>
+  at.toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" });
