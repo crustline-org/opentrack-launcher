@@ -19,11 +19,13 @@
 //! A server may have `cards`, one for each game: the pictures that the owner has
 //! approved, and texts in place of those of the server. See [`Card`] and [`List::word`].
 
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
@@ -46,10 +48,16 @@ const MAX_PICTURE: usize = 256 * 1024;
 const PICTURES: &str = "pictures/";
 /// For all sites together.
 const PATIENCE: Duration = Duration::from_secs(4);
+/// For the others after the first has answered. A newer list there is found next time.
+const GRACE: Duration = Duration::from_secs(1);
 /// How long a list is used before the sites are asked again.
 const FRESH: Duration = Duration::from_secs(5 * 60);
 /// The same after no site had an answer.
 const RETRY: Duration = Duration::from_secs(30);
+
+/// A place that is not a site, such as a Hub, which proves its identity in its own way.
+/// `None` if it has no list or does not answer. The answer is checked like all others.
+pub type Ask = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> + Send + Sync>;
 
 /// Of somebody who may sign the list: a P-256 key as SEC1, in hexadecimal digits.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,6 +314,8 @@ fn plain(name: &str) -> String {
 /// Keeps the newest list that anybody has shown.
 pub struct Approval {
     source: Source,
+    others: Vec<Ask>,
+    away: Away,
     client: reqwest::Client,
     list: Option<Arc<List>>,
     next: Option<Instant>,
@@ -315,6 +325,8 @@ impl Approval {
     pub fn new(source: Source) -> Result<Self> {
         let mut approval = Self {
             source,
+            others: Vec::new(),
+            away: Away::default(),
             client: reqwest::Client::builder().timeout(PATIENCE).build()?,
             list: None,
             next: None,
@@ -326,6 +338,13 @@ impl Approval {
             approval.offer(&file);
         }
         Ok(approval)
+    }
+
+    /// Also asks these places for the list. One place is enough.
+    #[must_use]
+    pub fn with_others(mut self, others: Vec<Ask>) -> Self {
+        self.others = others;
+        self
     }
 
     /// `None` if there is no list that can be trusted. Then no server is approved.
@@ -343,6 +362,7 @@ impl Approval {
         let beside = self.source.sites.iter();
         Shelf {
             client: self.client.clone(),
+            away: self.away.clone(),
             named: self
                 .list
                 .as_ref()
@@ -351,17 +371,24 @@ impl Approval {
         }
     }
 
-    /// Returns whether any site has a list that can be trusted.
+    /// Returns whether any place has a list that can be trusted.
     async fn ask(&mut self) -> bool {
         let mut tasks = JoinSet::new();
         for site in &self.source.sites {
-            tasks.spawn(fetch(self.client.clone(), site.clone(), MAX_FILE));
+            let answer = fetch(self.client.clone(), site.clone(), MAX_FILE);
+            tasks.spawn(async move { answer.await.ok() });
         }
-        let deadline = Instant::now() + PATIENCE;
+        for other in &self.others {
+            tasks.spawn(other());
+        }
+        let mut deadline = Instant::now() + PATIENCE;
         let mut has_answer = false;
         while let Ok(Some(answer)) = timeout_at(deadline, tasks.join_next()).await {
-            if let Ok(Ok(file)) = answer {
-                has_answer |= self.offer(&file);
+            if let Ok(Some(file)) = answer
+                && self.offer(&file)
+            {
+                has_answer = true;
+                deadline = deadline.min(Instant::now() + GRACE);
             }
         }
         has_answer
@@ -383,11 +410,16 @@ impl Approval {
     }
 }
 
+/// Folders that did not answer, and until when they are not asked again. Otherwise each
+/// picture would wait for them.
+type Away = Arc<Mutex<HashMap<Url, Instant>>>;
+
 /// Has the pictures that no Hub may have: those that a server no longer names, and those
 /// that the owner of the launcher has put in their place.
 #[derive(Clone, Debug)]
 pub struct Shelf {
     client: reqwest::Client,
+    away: Away,
     named: Vec<Url>,
     beside: Vec<Url>,
 }
@@ -408,15 +440,26 @@ impl Shelf {
             let Ok(address) = folder.join(&hex::encode(picture)) else {
                 continue;
             };
-            let file = fetch(self.client.clone(), address, MAX_PICTURE).await;
-            if let Ok(file) = file
-                && Sha256::digest(&file)[..] == picture
-            {
-                return Some(file);
+            let away = || self.away.lock().unwrap_or_else(PoisonError::into_inner);
+            if away().get(folder).is_some_and(|end| Instant::now() < *end) {
+                continue;
+            }
+            match fetch(self.client.clone(), address, MAX_PICTURE).await {
+                Ok(file) if Sha256::digest(&file)[..] == picture => return Some(file),
+                Err(error) if is_silence(&error) => {
+                    away().insert(folder.clone(), Instant::now() + RETRY);
+                }
+                _ => {}
             }
         }
         None
     }
+}
+
+/// Whether nobody has answered, unlike a site that does not have the file.
+fn is_silence(error: &anyhow::Error) -> bool {
+    let error = error.downcast_ref::<reqwest::Error>();
+    error.is_some_and(|error| error.status().is_none())
 }
 
 /// Another program may read the file at the same time.
@@ -685,5 +728,49 @@ mod tests {
         fs::write(&copy, file(1, 8, 8)).unwrap();
         let list = Approval::new(with_copy).unwrap().list().await;
         assert_eq!(list.unwrap().version, 8);
+    }
+
+    #[tokio::test]
+    async fn any_other_place_is_enough() {
+        let folder = tempfile::tempdir().unwrap();
+        let nowhere = vec!["http://127.0.0.1:9/approved.json".parse().unwrap()];
+        let place = |answer: Option<Vec<u8>>| -> Ask {
+            Arc::new(move || {
+                let answer = answer.clone();
+                Box::pin(async move { answer })
+            })
+        };
+        let silent: Ask = Arc::new(|| Box::pin(std::future::pending()));
+        let others = vec![
+            silent,
+            place(None),
+            place(Some(file(3, 9, 9))),
+            place(Some(file(1, 4, 4))),
+        ];
+        let approval = Approval::new(source(&folder, nowhere)).unwrap();
+        let start = Instant::now();
+        let list = approval.with_others(others).list().await;
+        assert_eq!(list.unwrap().version, 4);
+        // Nobody waits long for the silent one.
+        assert!(start.elapsed() < PATIENCE);
+    }
+
+    #[tokio::test]
+    async fn a_silent_folder_is_not_asked_for_each_picture() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let shelf = Shelf {
+            client: reqwest::Client::new(),
+            away: Away::default(),
+            named: vec![format!("http://{address}/").parse().unwrap()],
+            beside: Vec::new(),
+        };
+        assert_eq!(shelf.named([1; 32]).await, None);
+        // Now somebody would answer, but it is too early.
+        let listener = TcpListener::bind(address).await.unwrap();
+        assert_eq!(shelf.named([1; 32]).await, None);
+        let visit = tokio::time::timeout(Duration::from_millis(50), listener.accept());
+        assert!(visit.await.is_err());
     }
 }

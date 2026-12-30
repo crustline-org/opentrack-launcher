@@ -251,11 +251,11 @@ Anybody can put a server into the network and claim any number of players for it
 
 | Field | Meaning |
 |---|---|
-| `from` | Where the newest list is. With several addresses, one is enough. None of them can change the list, only hold back a newer one |
+| `from` | Where the newest list is. The launcher also asks each of `hubs`, which can [carry the list](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-hub/README.md#the-list-of-approved-servers). One place is enough, and `from` may be empty. None of them can change the list, only hold back a newer one |
 | `keys` | P-256 keys of those who may sign, as SEC1 in hexadecimal digits. One signature is enough, so a second key can be a spare one |
-| `file` | A copy in the folder `brand`, for players who cannot reach `from` |
+| `file` | A copy in the folder `brand`, for players who can reach none of these places |
 
-[`crust-release approve`](https://github.com/crustline-org/crustline-core/blob/main/release/README.md#approved-servers) signs the list. A launcher never goes back to an older list, and keeps the last one for a start without `from`. **Without any list it shows no server**, so sign the first one before the release.
+[`crust-release approve`](https://github.com/crustline-org/crustline-core/blob/main/release/README.md#approved-servers) signs the list. A launcher never goes back to an older list, and keeps the last one for a start without them. **Without any list it shows no server**, so sign the first one before the release.
 
 The list says which servers are shown and in which order. It can also have a card for each server with the hashes of the pictures that you have approved, or put in their place. No other picture of that server is shown. The texts are the word of the server, unless the card has another one.
 
