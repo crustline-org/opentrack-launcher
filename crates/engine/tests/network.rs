@@ -271,11 +271,9 @@ async fn a_new_player_finds_a_server_and_plays_there_later_without_a_hub() {
 }
 
 /// A list as `crust-release approve` makes it, and the key for it.
-fn approved(version: u64, server: &str) -> (String, String) {
+fn approved(version: u64, server: Value) -> (String, String) {
     let key = SigningKey::from_slice(&[7; 32]).unwrap();
-    let signed = json!({
-        "network": NETWORK, "version": version, "servers": [{ "id": server, "name": "One" }],
-    });
+    let signed = json!({ "network": NETWORK, "version": version, "servers": [server] });
     let signed = signed.to_string();
     let message = format!("opentrack approved servers v1\n{signed}");
     let signature: Signature = key.sign(message.as_bytes());
@@ -292,7 +290,7 @@ async fn only_approved_servers_are_shown() {
     let folder = world.launcher.path().join("brand");
     let brand = fs::read(folder.join("brand.json")).unwrap();
     let mut brand: Value = serde_json::from_slice(&brand).unwrap();
-    let (other, key) = approved(1, &"07".repeat(32));
+    let (other, key) = approved(1, json!({ "id": "07".repeat(32) }));
     brand["approved"] = json!({ "from": [], "keys": [key], "file": "approved.json" });
     world.brand(&brand);
 
@@ -303,9 +301,21 @@ async fn only_approved_servers_are_shown() {
     let list = world.engine().servers().await.unwrap();
     assert!(list.servers.is_empty() && list.problem.is_none());
 
-    fs::write(folder.join("approved.json"), approved(2, &world.server).0).unwrap();
+    let sign = |version, server| {
+        fs::write(folder.join("approved.json"), approved(version, server).0).unwrap();
+    };
+    sign(2, json!({ "id": world.server }));
     let list = world.engine().servers().await.unwrap();
     assert_eq!(list.servers[0].id, world.server);
+    let (game, own) = (&list.servers[0].game, &list.servers[0].name);
+    assert_ne!(own, "Approved");
+
+    let cards = json!([{ "game": game, "name": "Approved", "summary": "By us" }]);
+    sign(3, json!({ "id": world.server, "cards": cards }));
+    let list = world.engine().servers().await.unwrap();
+    assert_eq!(list.servers[0].name, "Approved");
+    assert_eq!(list.servers[0].summary.as_deref(), Some("By us"));
+    assert!(list.servers[0].players.is_some());
 }
 
 #[tokio::test]

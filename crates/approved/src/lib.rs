@@ -13,7 +13,12 @@
 //! ```
 //!
 //! `signed` is text, so that everybody checks the same bytes.
+//!
+//! A server may have `cards`, one for each game: what the owner has approved of its
+//! texts and pictures. Players then see the card and not the word of the server,
+//! which can change at any time. See [`Card`] and [`List::word`].
 
+use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -24,6 +29,7 @@ use anyhow::{Context as _, Result, ensure};
 use p256::ecdsa::signature::Verifier as _;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde::{Deserialize, Deserializer, de};
+use sha2::{Digest as _, Sha256};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 use url::Url;
@@ -33,6 +39,10 @@ use url::Url;
 const PURPOSE: &[u8] = b"opentrack approved servers v1\n";
 /// Room for thousands of servers.
 const MAX_FILE: usize = 1024 * 1024;
+/// A picture for a join screen has at most 240 KiB.
+const MAX_PICTURE: usize = 256 * 1024;
+/// Beside the list, for pictures that no Hub has. Their names are their SHA-256.
+const PICTURES: &str = "pictures/";
 /// For all sites together.
 const PATIENCE: Duration = Duration::from_secs(4);
 /// How long a list is used before the sites are asked again.
@@ -78,8 +88,86 @@ pub struct Source {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct List {
     pub version: u64,
-    /// ServerIDs, the first one on top.
-    pub servers: Vec<[u8; 32]>,
+    /// The first one on top.
+    pub servers: Vec<Server>,
+    /// Folders with the approved pictures, such as that of a CDN. Whoever has them
+    /// cannot exchange a picture, because the list names its hash.
+    pub pictures: Vec<Url>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    /// ServerID.
+    pub id: [u8; 32],
+    /// `None` in a list from before there were cards.
+    pub cards: Option<Vec<Card>>,
+}
+
+/// What players see of a server in one game.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Card {
+    pub game: String,
+    pub name: String,
+    pub mode: Option<String>,
+    pub summary: Option<String>,
+    pub languages: Vec<String>,
+    pub picture: Option<Hash>,
+    /// While a player waits to come in.
+    pub screen: Option<Screen>,
+    pub project: Option<Project>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Screen {
+    pub title: Option<String>,
+    pub texts: Vec<String>,
+    pub picture: Option<Hash>,
+}
+
+/// The tile under which the server appears.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    /// ProjectID.
+    pub id: Hash,
+    pub name: String,
+    pub mode: Option<String>,
+    pub summary: Option<String>,
+    pub picture: Option<Hash>,
+}
+
+/// 32 bytes as hexadecimal digits: the SHA-256 of a picture, or a ProjectID.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Hash(pub [u8; 32]);
+
+impl TryFrom<String> for Hash {
+    type Error = hex::FromHexError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let mut bytes = [0; 32];
+        hex::decode_to_slice(text, &mut bytes)?;
+        Ok(Self(bytes))
+    }
+}
+
+impl fmt::Display for Hash {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&hex::encode(self.0))
+    }
+}
+
+/// What the owner says about a server in one game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word<'a> {
+    /// It is not shown.
+    Hidden,
+    /// It is shown, and whatever it says itself.
+    Free,
+    /// This is shown in place of what the server says.
+    Card(&'a Card),
 }
 
 #[derive(Deserialize)]
@@ -93,12 +181,17 @@ struct Signed {
     network: String,
     version: u64,
     servers: Vec<Approved>,
+    #[serde(default)]
+    pictures: Vec<String>,
 }
 
 /// The name beside it is for the people who sign.
 #[derive(Deserialize)]
 struct Approved {
     id: String,
+    /// Read one by one, so that a newer program can sign what this one cannot read
+    /// without taking all other servers away.
+    cards: Option<Vec<serde_json::Value>>,
 }
 
 impl List {
@@ -121,12 +214,45 @@ impl List {
         let servers = signed.servers.iter().map(|server| {
             let mut id = [0; 32];
             hex::decode_to_slice(&server.id, &mut id).context("the list has a wrong ServerID")?;
-            Ok(id)
+            let cards = server.cards.as_ref().map(|cards| {
+                let cards = cards.iter();
+                cards
+                    .filter_map(|card| Card::deserialize(card).ok())
+                    .collect()
+            });
+            Ok(Server { id, cards })
         });
+        let pictures = signed.pictures.iter();
+        let pictures = pictures.filter_map(|folder| folder.parse().ok());
         Ok(Self {
             version: signed.version,
             servers: servers.collect::<Result<_>>()?,
+            pictures: pictures.collect(),
         })
+    }
+
+    /// The place of a server in the order of the owner.
+    pub fn place(&self, id: &[u8; 32]) -> Option<usize> {
+        self.servers.iter().position(|server| server.id == *id)
+    }
+
+    pub fn word(&self, id: &[u8; 32], game: &str) -> Word<'_> {
+        let Some(place) = self.place(id) else {
+            return Word::Hidden;
+        };
+        let Some(cards) = &self.servers[place].cards else {
+            return Word::Free;
+        };
+        let card = cards.iter().find(|card| card.game == game);
+        card.map_or(Word::Hidden, Word::Card)
+    }
+
+    /// The approved tile of a project. Its servers may have been approved at
+    /// different times, so the first one counts.
+    pub fn project(&self, id: &[u8; 32]) -> Option<&Project> {
+        let cards = self.servers.iter().flat_map(|server| &server.cards);
+        let mut projects = cards.flatten().filter_map(|card| card.project.as_ref());
+        projects.find(|project| project.id.0 == *id)
     }
 }
 
@@ -164,11 +290,25 @@ impl Approval {
         self.list.clone()
     }
 
+    /// Where a picture may be, the best place first: the folders that the list names,
+    /// and those beside the list itself.
+    pub fn shelf(&self) -> Shelf {
+        let beside = self.source.sites.iter();
+        Shelf {
+            client: self.client.clone(),
+            named: self
+                .list
+                .as_ref()
+                .map_or_else(Vec::new, |list| list.pictures.clone()),
+            beside: beside.filter_map(|site| site.join(PICTURES).ok()).collect(),
+        }
+    }
+
     /// Returns whether any site has a list that can be trusted.
     async fn ask(&mut self) -> bool {
         let mut tasks = JoinSet::new();
         for site in &self.source.sites {
-            tasks.spawn(fetch(self.client.clone(), site.clone()));
+            tasks.spawn(fetch(self.client.clone(), site.clone(), MAX_FILE));
         }
         let deadline = Instant::now() + PATIENCE;
         let mut has_answer = false;
@@ -196,6 +336,42 @@ impl Approval {
     }
 }
 
+/// Has the pictures that no Hub may have: those that a server no longer names, and those
+/// that the owner of the launcher has put in their place.
+#[derive(Clone, Debug)]
+pub struct Shelf {
+    client: reqwest::Client,
+    named: Vec<Url>,
+    beside: Vec<Url>,
+}
+
+impl Shelf {
+    /// From the folders that the list names. Ask here before the Hubs.
+    pub async fn named(&self, picture: [u8; 32]) -> Option<Vec<u8>> {
+        self.find(&self.named, picture).await
+    }
+
+    /// From beside the list. Ask here after the Hubs.
+    pub async fn beside(&self, picture: [u8; 32]) -> Option<Vec<u8>> {
+        self.find(&self.beside, picture).await
+    }
+
+    async fn find(&self, folders: &[Url], picture: [u8; 32]) -> Option<Vec<u8>> {
+        for folder in folders {
+            let Ok(address) = folder.join(&hex::encode(picture)) else {
+                continue;
+            };
+            let file = fetch(self.client.clone(), address, MAX_PICTURE).await;
+            if let Ok(file) = file
+                && Sha256::digest(&file)[..] == picture
+            {
+                return Some(file);
+            }
+        }
+        None
+    }
+}
+
 /// Another program may read the file at the same time.
 fn keep(path: &PathBuf, file: &[u8]) -> std::io::Result<()> {
     if fs::read(path).is_ok_and(|known| known == file) {
@@ -209,11 +385,11 @@ fn keep(path: &PathBuf, file: &[u8]) -> std::io::Result<()> {
     fs::rename(new, path)
 }
 
-async fn fetch(client: reqwest::Client, site: Url) -> Result<Vec<u8>> {
+async fn fetch(client: reqwest::Client, site: Url, limit: usize) -> Result<Vec<u8>> {
     let mut answer = client.get(site).send().await?.error_for_status()?;
     let mut file = Vec::new();
     while let Some(part) = answer.chunk().await? {
-        ensure!(file.len() + part.len() <= MAX_FILE, "the list is too large");
+        ensure!(file.len() + part.len() <= limit, "the file is too large");
         file.extend_from_slice(&part);
     }
     Ok(file)
@@ -256,6 +432,10 @@ mod tests {
         sign(seed, PURPOSE, &text(version, server))
     }
 
+    fn ids(list: &List) -> Vec<[u8; 32]> {
+        list.servers.iter().map(|server| server.id).collect()
+    }
+
     async fn site(answer: Vec<u8>) -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -287,7 +467,7 @@ mod tests {
     fn each_of_the_keys_is_enough() {
         for seed in [1, 2] {
             let list = List::read(&file(seed, 7, 9), &[key(1), key(2)], NETWORK).unwrap();
-            assert_eq!((list.version, list.servers), (7, vec![[9; 32]]));
+            assert_eq!((list.version, ids(&list)), (7, vec![[9; 32]]));
         }
     }
 
@@ -298,7 +478,26 @@ mod tests {
         let network = [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
         let file = include_bytes!("../tests/approved.json");
         let list = List::read(file, &[key.parse().unwrap()], network).unwrap();
-        assert_eq!(list.servers, [[0xbb; 32], [0xaa; 32]]);
+        assert_eq!(ids(&list), [[0xbb; 32], [0xaa; 32]]);
+        assert_eq!(list.word(&[0xaa; 32], "game"), Word::Free);
+    }
+
+    #[test]
+    fn cards_from_crust_release_can_be_read() {
+        let key = "026af29ace5eef22fc892d66d14e8e162dbe292875f77e977cdf15b161da7faebe";
+        let network = [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
+        let file = include_bytes!("../tests/cards.json");
+        let list = List::read(file, &[key.parse().unwrap()], network).unwrap();
+        assert_eq!(
+            list.pictures[0].as_str(),
+            "https://cdn.example.org/pictures/"
+        );
+        let Word::Card(card) = list.word(&[0xbb; 32], "org.example.game") else {
+            panic!("the card cannot be read");
+        };
+        assert_eq!(card.picture, Some(Hash([0xcc; 32])));
+        assert_eq!(card.screen.as_ref().unwrap().texts, ["One", "Two"]);
+        assert!(list.project(&[0xbb; 32]).is_some());
     }
 
     /// A newer program may say more about a server.
@@ -306,6 +505,53 @@ mod tests {
     fn unknown_fields_do_no_harm() {
         let more = text(1, 9).replace(r#""name":"A""#, r#""name":"A","picture":null"#);
         assert!(List::read(&sign(1, PURPOSE, &more), &[key(1)], NETWORK).is_ok());
+    }
+
+    fn with_cards(cards: &str) -> List {
+        let more = text(1, 9).replace(r#""name":"A""#, &format!(r#""name":"A","cards":{cards}"#));
+        List::read(&sign(1, PURPOSE, &more), &[key(1)], NETWORK).unwrap()
+    }
+
+    #[test]
+    fn a_card_counts_only_for_its_game() {
+        let project = hex::encode([5; 32]);
+        let list = with_cards(&format!(
+            r#"[{{"game":"one","name":"One","new":1,"project":{{"id":"{project}","name":"P"}}}}]"#
+        ));
+        let Word::Card(card) = list.word(&[9; 32], "one") else {
+            panic!("there is no card");
+        };
+        assert_eq!((card.name.as_str(), &card.picture), ("One", &None));
+        assert_eq!(list.word(&[9; 32], "two"), Word::Hidden);
+        assert_eq!(list.word(&[8; 32], "one"), Word::Hidden);
+        assert_eq!(list.project(&[5; 32]).unwrap().name, "P");
+        assert_eq!(list.project(&[6; 32]), None);
+    }
+
+    /// Otherwise the server could say anything, or all others would be gone.
+    #[test]
+    fn a_card_that_cannot_be_read_hides_only_its_server() {
+        let list = with_cards(r#"[{"game":"one","picture":"no hash"},{"game":"two"}]"#);
+        assert_eq!(list.word(&[9; 32], "one"), Word::Hidden);
+        assert!(matches!(list.word(&[9; 32], "two"), Word::Card(_)));
+    }
+
+    #[tokio::test]
+    async fn a_picture_has_to_be_the_approved_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let right = site(b"picture".to_vec()).await;
+        let wrong = site(b"another".to_vec()).await;
+        let mut approval = Approval::new(source(&folder, vec![wrong.clone(), right])).unwrap();
+        let hash = Sha256::digest(b"picture").into();
+        assert_eq!(approval.shelf().beside(hash).await.unwrap(), b"picture");
+        assert_eq!(approval.shelf().named(hash).await, None);
+        let named = text(1, 9).replace(
+            r#""servers""#,
+            &format!(r#""pictures":["{wrong}"],"servers""#),
+        );
+        assert!(approval.offer(&sign(1, PURPOSE, &named)));
+        let hash = Sha256::digest(b"another").into();
+        assert_eq!(approval.shelf().named(hash).await.unwrap(), b"another");
     }
 
     #[test]
@@ -336,7 +582,7 @@ mod tests {
             site(file(2, 6, 6)).await,
         ];
         let mut approval = Approval::new(source(&folder, sites)).unwrap();
-        assert_eq!(approval.list().await.unwrap().servers, [[6; 32]]);
+        assert_eq!(ids(&approval.list().await.unwrap()), [[6; 32]]);
 
         // Now there is only an older one.
         let sites = vec![site(file(1, 5, 5)).await];
