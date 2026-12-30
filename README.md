@@ -25,7 +25,7 @@ Download it from the [releases](https://github.com/crustline-org/opentrack-launc
 
 | Game | Windows | Linux |
 |---|---|---|
-| A console game of yours in a compatibility layer, as set in this repository | Yes, with the [starter](docs/branding.md#a-starter) of OpenTrack, which is not in this repository, and a multiplayer module. The launcher can download FasterMP and AmericasM, and you install the others | No |
+| A console game of yours in a compatibility layer, as set in this repository | Yes, with the [starter](docs/branding.md#a-starter) of OpenTrack, which comes with the installer from the releases but is not in this repository, and a multiplayer module. The launcher can download FasterMP and AmericasM, and you install the others | No |
 | San Andreas Multiplayer, [with one line in the brand](docs/branding.md#the-game) | Yes | With [Wine](https://www.winehq.org) |
 | A game with the Crustline library | Yes | Yes |
 
@@ -114,3 +114,5 @@ flowchart LR
 ## License
 
 [Apache-2.0](LICENSE), like the Crustline node. The license does not cover the name and the logo of Crustline.
+
+The files in the folder `opentrack` of the installer, the module that shows the servers in the game, are closed source and not under this license.
