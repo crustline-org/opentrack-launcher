@@ -16,7 +16,9 @@
 //   ?state=offline no Hub answers
 //   ?download      the module has to be downloaded, =fails, or there is an =update
 //   ?offer         missing modules are offered at the start, with ?nomodule all
-//   ?launcher      a newer launcher is there, =fails if it cannot be installed
+//   ?launcher      a newer launcher is there, =fails if it cannot be installed,
+//                  =unknown if the site does not answer
+//   ?release       a published launcher and not a trial build
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -265,7 +267,12 @@ export function demo(options: URLSearchParams): Engine {
     stopDownload: async () => {
       isStopped = true;
     },
-    newLauncher: () => after(options.has("launcher") ? { version: "0.2.0" } : null),
+    version: () => after({ number: "0.1.0", build: "1a2b3c4", is_release: options.has("release"), updates_itself: true }, 0),
+    newLauncher: async () => {
+      await after(null);
+      if (options.get("launcher") === "unknown") throw { code: "update_failed", detail: "the site does not answer" } satisfies Problem;
+      return options.has("launcher") ? { version: "0.2.0" } : null;
+    },
     installLauncher: async (onProgress) => {
       const total = 17_298_046;
       for (let part = 0; part <= 20; part++) {

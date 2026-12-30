@@ -284,6 +284,7 @@ fn main() {
             update,
             download,
             stop_download,
+            update::version,
             update::new_launcher,
             update::install_launcher,
             choose_directory,

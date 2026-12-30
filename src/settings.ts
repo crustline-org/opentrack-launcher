@@ -5,11 +5,12 @@ import { el } from "./dom";
 import type { Game, Layer, Settings } from "./engine";
 import { toProblem } from "./engine";
 import { icon } from "./icons";
-import { chooseLanguage, LANGUAGES, t } from "./texts";
+import { chooseLanguage, LANGUAGES, t, time } from "./texts";
 
 export class SettingsPage {
   readonly element = el("main", { class: "page narrow" });
   private hasWrongFolder = false;
+  private readonly version = el("div", { class: "row" });
 
   constructor(private readonly context: Context) {
     this.draw();
@@ -31,6 +32,7 @@ export class SettingsPage {
       { type: "button", onclick: () => this.context.go("modules") },
       t("fix.modules"),
     );
+    this.drawVersion();
     this.element.replaceChildren(
       el("h1", {}, t("settings")),
       ...section(
@@ -39,7 +41,7 @@ export class SettingsPage {
         player.state === "ready" &&
           this.row(t("settings.words"), t(player.settings.phrase_saved ? "settings.words_safe" : "settings.words_at_risk"), words),
       ),
-      ...section(t("settings.launcher"), this.language()),
+      ...section(t("settings.launcher"), this.version, this.language()),
       ...section(
         t("settings.start"),
         look.asks_for_game && this.game(),
@@ -59,6 +61,35 @@ export class SettingsPage {
         ),
       ),
     );
+  }
+
+  /** Which launcher this is, and whether there is a newer one. */
+  drawVersion() {
+    const { version, newer } = this.context;
+    const { number, build, is_release } = version;
+    const name = [
+      t("version", { version: number }),
+      ...(build === "" ? [] : [t(is_release ? "version.build" : "version.trial", { build })]),
+    ].join(" · ");
+    const state = () => {
+      if (!version.updates_itself) return t("version.by_hand");
+      if (newer.isLooking) return t("version.checking");
+      if (newer.update) return t("version.found", { version: newer.update.version });
+      if (newer.hasFailed || !newer.at) return t("version.failed");
+      return t("version.newest", { time: time(newer.at) });
+    };
+    const look = el(
+      "button",
+      { type: "button", disabled: newer.isLooking, onclick: () => void this.context.lookForUpdate() },
+      t("version.check"),
+    );
+    const install = el(
+      "button",
+      { type: "button", class: "primary", onclick: () => this.context.showUpdate() },
+      t("launcher_update"),
+    );
+    const row = this.row(name, state(), version.updates_itself && (newer.update ? install : look));
+    this.version.replaceChildren(...row.children);
   }
 
   private row(title: string, text: string, ...fields: (HTMLElement | false)[]): HTMLElement {
