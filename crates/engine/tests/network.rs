@@ -11,6 +11,8 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use opentrack_launcher_engine::{Code, Engine, Fit, List, Settings, Stage};
@@ -475,4 +477,73 @@ async fn a_hub_is_enough_for_the_approved_list() {
     // It is kept for a start without any place.
     let kept = fs::read_to_string(data.join("com.example.launcher/approved.json"));
     assert_eq!(kept.unwrap(), list);
+}
+
+/// A Hub that lets everybody wait, and how many have asked it for servers.
+async fn slow_hub(pause: Duration) -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut visitor, _) = listener.accept().await.unwrap();
+            let count = count.clone();
+            tokio::spawn(async move {
+                let mut request = vec![0; 4096];
+                let length = visitor.read(&mut request).await.unwrap();
+                if request[..length].starts_with(b"GET /crustline/v1/servers") {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+                tokio::time::sleep(pause).await;
+                // An empty page: no servers, and no next page.
+                let page = b"\xa2\x00\x80\x01\xf6";
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    page.len()
+                );
+                let _ = visitor.write_all(head.as_bytes()).await;
+                let _ = visitor.write_all(page).await;
+            });
+        }
+    });
+    (format!("http://{address}"), asked)
+}
+
+#[tokio::test]
+async fn a_page_that_is_loaded_again_waits_for_nothing_twice() {
+    let pause = Duration::from_millis(700);
+    let (one, asked) = slow_hub(pause).await;
+    let (two, _) = slow_hub(pause).await;
+    let launcher = tempfile::tempdir().unwrap();
+    let brand = launcher.path().join("brand");
+    fs::create_dir(&brand).unwrap();
+    let text = json!({
+        "name": "Example", "id": "com.example.launcher",
+        "network": NETWORK, "hubs": [one, two], "allow_networks": ["127.0.0.0/8"],
+        "game": { "id": GAME, "start": { "kind": "program", "program": "none" } },
+    });
+    fs::write(brand.join("brand.json"), text.to_string()).unwrap();
+    let data = launcher.path().join("data");
+    let engine = Engine::open(&brand, launcher.path(), &data).unwrap();
+
+    let start = Instant::now();
+    let load = || async {
+        // As the page does it: first the player, then the list.
+        engine.player().await.unwrap();
+        let player = start.elapsed();
+        let list = engine.servers().await.unwrap();
+        assert!(list.problem.is_none(), "{:?}", list.problem);
+        player
+    };
+    let later = |pause| async move {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        load().await
+    };
+    let (_, second, third) = tokio::join!(later(0), later(100), later(200));
+    // The page is there at once, although the Hubs are still being asked.
+    assert!(second.max(third) < Duration::from_millis(600), "{third:?}");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // Servers and projects are two questions. Nobody waits for more than that.
+    assert!(start.elapsed() < pause * 3, "{:?}", start.elapsed());
 }

@@ -55,6 +55,11 @@ mod in_file;
 const APPROVED: &str = "approved.json";
 /// How many Hubs are asked, as in the terminal program.
 const HUBS: usize = 3;
+/// The Hubs copy from each other, so for the list these are enough, and nobody
+/// has to wait while others are looked for.
+const HUBS_FOR_LIST: usize = 2;
+/// How often the launcher looks for Hubs for the day when those of today are gone.
+const LEARN: Duration = Duration::from_secs(30 * 60);
 
 /// How long a look at the disks counts if some module is missing.
 const SEARCH_AGAIN_MS: u64 = 24 * 60 * 60 * 1000;
@@ -95,8 +100,15 @@ pub struct Parts {
     data: PathBuf,
     /// Holds the secret of the player, on systems that have it.
     service: Option<Arc<dyn Service>>,
-    /// Held while the files of the player are in use.
+    /// Held while the files of the player are in use. Not while the Hubs are asked
+    /// for the list, because the page needs the player before it shows anything.
     files: Mutex<()>,
+    /// What the Hubs have said last. Held while they are asked, so that a page that
+    /// was loaded again waits for the same answer instead of asking once more.
+    round: Mutex<Option<Round>>,
+    /// Kept for the next round, because their connections are open.
+    hubs: Mutex<Option<Hubs>>,
+    learned: Mutex<Option<Instant>>,
     /// The servers of the last list, by their ServerIDs.
     known: Mutex<HashMap<String, Known>>,
     charts: Mutex<Option<Kept>>,
@@ -106,6 +118,16 @@ pub struct Parts {
     game: Mutex<()>,
     /// The player no longer wants the download that runs.
     is_stopped: AtomicBool,
+}
+
+/// The answers to one question for all servers.
+#[derive(Clone)]
+struct Round {
+    ended: Instant,
+    found: Arc<Found>,
+    /// `None` if the list of approved servers cannot be read.
+    choice: Option<Arc<Choice>>,
+    problem: Option<Problem>,
 }
 
 /// When the charts were read, and what they were.
@@ -217,6 +239,9 @@ impl Engine {
             data,
             service,
             files: Mutex::default(),
+            round: Mutex::default(),
+            hubs: Mutex::default(),
+            learned: Mutex::default(),
             known: Mutex::default(),
             charts: Mutex::default(),
             approval,
@@ -718,11 +743,46 @@ impl Engine {
 
     /// The servers from the Hubs and those that the player has joined.
     pub async fn servers(&self) -> Result<List> {
-        self.network()?;
+        let round = self.round().await?;
         let _files = self.files.lock().await;
         // Looking around is possible without a player.
         let profile = self.profile().ok();
-        let mut hubs = self.hubs()?;
+        let history = History::read(&self.history_path());
+        let profile = profile.as_ref();
+        let mut problem = round.problem;
+        // Without the list, a server that nobody has approved could be on top.
+        let choice = round.choice.unwrap_or_else(|| {
+            let error = anyhow::anyhow!("the list of approved servers cannot be read");
+            problem.get_or_insert_with(|| Problem::from_error(Code::NoHub, &error));
+            Arc::new(Choice::Only(Vec::new()))
+        });
+        let found = &round.found;
+        let servers = servers::list(&self.brand, &choice, &self.setup, profile, &history, found);
+        let projects = servers::projects(&found.catalog, &choice, &history, &servers);
+        *self.known.lock().await = known(profile, found);
+        Ok(List {
+            servers,
+            projects,
+            asked: found.asked,
+            problem,
+        })
+    }
+
+    /// Asks the Hubs, or waits for the answer if they are being asked already.
+    async fn round(&self) -> Result<Round> {
+        let network = self.network()?;
+        let called = Instant::now();
+        let mut last = self.round.lock().await;
+        if let Some(round) = &*last
+            && round.ended >= called
+        {
+            return Ok(round.clone());
+        }
+        let kept = self.hubs.lock().await.take();
+        let mut hubs = match kept {
+            Some(hubs) => hubs,
+            None => self.hubs_for(network, HUBS_FOR_LIST)?,
+        };
         let game = match self.brand.game.ids().as_slice() {
             [game] => Some((*game).to_owned()),
             // One question is faster than one for each game.
@@ -730,8 +790,11 @@ impl Engine {
         };
         let question = Question::Servers(game);
         let (answer, choice) = tokio::join!(hubs.ask(&question), self.choice());
-        let (found, mut problem) = match answer {
-            Ok(found) => (found, None),
+        let (found, problem) = match answer {
+            Ok(found) => {
+                self.keep(hubs, found.asked).await;
+                (found, None)
+            }
             Err(error) => {
                 let nothing = Found {
                     catalog: Catalog::default(),
@@ -741,26 +804,36 @@ impl Engine {
                 (nothing, Some(Problem::from_error(Code::NoHub, &error)))
             }
         };
-        let history = History::read(&self.history_path());
-        let profile = profile.as_ref();
-        // Without the list, a server that nobody has approved could be on top.
-        let choice = choice.unwrap_or_else(|| {
-            let error = anyhow::anyhow!("the list of approved servers cannot be read");
-            problem.get_or_insert_with(|| Problem::from_error(Code::NoHub, &error));
-            Choice::Only(Vec::new())
-        });
-        let servers = servers::list(&self.brand, &choice, &self.setup, profile, &history, &found);
-        let projects = servers::projects(&found.catalog, &choice, &history, &servers);
-        *self.known.lock().await = known(profile, &found);
-        if problem.is_none() {
-            hubs.remember(Vec::new()).await;
-        }
-        Ok(List {
-            servers,
-            projects,
-            asked: found.asked,
+        let round = Round {
+            ended: Instant::now(),
+            found: Arc::new(found),
+            choice: choice.map(Arc::new),
             problem,
-        })
+        };
+        *last = Some(round.clone());
+        Ok(round)
+    }
+
+    /// Keeps Hubs that have answered. Sometimes looks for others first, but nobody
+    /// waits for that.
+    async fn keep(&self, mut hubs: Hubs, asked: usize) {
+        // Those that stood in for the usual ones are looked for again when needed.
+        let is_usual = asked <= self.brand.hubs.len().max(HUBS_FOR_LIST);
+        let mut learned = self.learned.lock().await;
+        if learned.is_some_and(|learned| learned.elapsed() < LEARN) {
+            if is_usual {
+                *self.hubs.lock().await = Some(hubs);
+            }
+            return;
+        }
+        *learned = Some(Instant::now());
+        let engine = self.clone();
+        tokio::spawn(async move {
+            hubs.remember(Vec::new()).await;
+            if is_usual {
+                engine.hubs.lock().await.get_or_insert(hubs);
+            }
+        });
     }
 
     /// `None` if the owner has a list of approved servers, but it cannot be read.
@@ -1015,15 +1088,17 @@ impl Engine {
     }
 
     fn hubs(&self) -> Result<Hubs> {
+        self.hubs_for(self.network()?, HUBS)
+    }
+
+    fn hubs_for(&self, network: Network, wanted: usize) -> Result<Hubs> {
         let choice = HubChoice {
             named: self.brand.hubs.clone(),
-            wanted: HUBS,
+            wanted,
             list: HubList::open(&self.data.join("hubs.txt"))?,
             allowed: self.brand.allow_networks.clone(),
         };
-        Ok(Hubs::new(choice, self.network()?, |note| {
-            eprintln!("{note}")
-        }))
+        Ok(Hubs::new(choice, network, |note| eprintln!("{note}")))
     }
 
     fn profile(&self) -> Result<Profile> {

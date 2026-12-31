@@ -13,7 +13,8 @@ use reqwest::{Client, redirect};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// For all games together. Some systems look for an unknown name for very long.
+const TIMEOUT: Duration = Duration::from_secs(10);
 /// Enough for more than 10,000 servers.
 const MAX_FILE: usize = 8 * 1024 * 1024;
 /// More points than any chart needs.
@@ -131,10 +132,15 @@ pub async fn read(base: &Url, games: &[&str]) -> Result<Charts> {
         .timeout(TIMEOUT)
         .redirect(redirect::Policy::none())
         .build()?;
+    let asked = games.iter().map(|game| {
+        let (client, base, game) = (client.clone(), base.clone(), (*game).to_owned());
+        tokio::spawn(async move { fetch(&client, &base, &game).await })
+    });
+    let asked: Vec<_> = asked.collect();
     let mut files = Vec::new();
     let mut problem = None;
-    for game in games {
-        match fetch(&client, base, game).await {
+    for file in asked {
+        match file.await? {
             Ok(file) => files.push(file),
             Err(error) => problem = Some(error),
         }
