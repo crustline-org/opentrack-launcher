@@ -24,9 +24,10 @@ use crustline_core::compat::{Descriptor, Setup};
 use crustline_core::phrase::Entropy;
 use crustline_core::picture::{Picture, PictureHash, Size};
 use crustline_core::record::{Network, SubjectId};
+use crustline_net::hub::HubConnector;
 use crustline_net::outgoing::resolve;
 use crustline_net::system_clock;
-use opentrack_approved::Approval;
+use opentrack_approved::{Approval, Ask};
 use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::process::Command;
@@ -200,7 +201,10 @@ impl Engine {
                         .collect(),
                     kept: data.join(APPROVED),
                 };
-                Some(Mutex::new(Approval::new(source)?))
+                let hubs = brand.hubs.iter();
+                let hubs = hubs.map(|hub| ask_hub(HubConnector::new(hub.clone(), network)));
+                let approval = Approval::new(source)?.with_others(hubs.collect());
+                Some(Mutex::new(approval))
             }
             _ => None,
         };
@@ -1057,6 +1061,15 @@ impl Engine {
     fn settings_path(&self) -> PathBuf {
         self.data.join("settings.json")
     }
+}
+
+/// For the list of approved servers, which a Hub may carry.
+fn ask_hub(hub: HubConnector) -> Ask {
+    let hub = Arc::new(hub);
+    Arc::new(move || {
+        let hub = hub.clone();
+        Box::pin(async move { hub.get("approved", &[]).await.ok()? })
+    })
 }
 
 async fn offer(client: &Client, source: &Source, release: &Release) -> Offer {

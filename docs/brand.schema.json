@@ -66,7 +66,7 @@
         "from": {
           "type": "array",
           "items": { "type": "string", "pattern": "^https://" },
-          "description": "Where the newest list is. Each address is enough."
+          "description": "Where the newest list is, besides the hubs. Each place is enough."
         },
         "keys": {
           "type": "array",
