@@ -17,11 +17,18 @@ use opentrack_launcher_engine::{Code, Engine, Fit, List, Settings, Stage};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 const NETWORK: &str = "0011223344556677";
 const GAME: &str = "org.example.game";
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Any file that is small enough for a list.
+const PICTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../src-tauri/icons/32x32.png"
+);
 
 /// A folder of its own for each program, which ends with the test.
 struct Machine {
@@ -111,7 +118,7 @@ impl World {
         node.start("crustd", &[
             "run", "--hub", &hub_address, "--name", "Driftline \u{202e}Roleplay", "--game", GAME,
             "--address", "127.0.0.1:27015", "--listen", &listen,
-            "--language", "en", "--language", "de", "--mode", "Roleplay",
+            "--language", "en", "--language", "de", "--mode", "Roleplay", "--picture", PICTURE,
         ]);
 
         let launcher = tempfile::tempdir().unwrap();
@@ -272,8 +279,12 @@ async fn a_new_player_finds_a_server_and_plays_there_later_without_a_hub() {
 
 /// A list as `crust-release approve` makes it, and the key for it.
 fn approved(version: u64, server: Value) -> (String, String) {
-    let key = SigningKey::from_slice(&[7; 32]).unwrap();
     let signed = json!({ "network": NETWORK, "version": version, "servers": [server] });
+    sign_list(&signed)
+}
+
+fn sign_list(signed: &Value) -> (String, String) {
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
     let signed = signed.to_string();
     let message = format!("opentrack approved servers v1\n{signed}");
     let signature: Signature = key.sign(message.as_bytes());
@@ -307,7 +318,7 @@ async fn only_approved_servers_are_shown() {
     sign(2, json!({ "id": world.server }));
     let list = world.engine().servers().await.unwrap();
     assert_eq!(list.servers[0].id, world.server);
-    let (game, own) = (&list.servers[0].game, &list.servers[0].name);
+    let (game, own) = (&list.servers[0].game.clone(), &list.servers[0].name.clone());
     assert_ne!(own, "Approved");
 
     let cards = json!([{ "game": game, "name": "Approved", "summary": "By us" }]);
@@ -316,6 +327,31 @@ async fn only_approved_servers_are_shown() {
     assert_eq!(list.servers[0].name, "Approved");
     assert_eq!(list.servers[0].summary.as_deref(), Some("By us"));
     assert!(list.servers[0].players.is_some());
+
+    // An open list also shows a server that it does not name, unless it is refused.
+    let open = |version, refused: &[&str]| {
+        let list = json!({
+            "network": NETWORK, "version": version, "open": true,
+            "refused": refused, "servers": [],
+        });
+        fs::write(folder.join("approved.json"), sign_list(&list).0).unwrap();
+    };
+    open(4, &[]);
+    let list = world.engine().servers().await.unwrap();
+    assert_eq!(&list.servers[0].name, own);
+    assert_eq!(list.servers[0].picture, None);
+    open(5, &[&world.server]);
+    assert!(world.engine().servers().await.unwrap().servers.is_empty());
+
+    // The picture comes from the Hub once the list names it.
+    let picture = hex::encode(Sha256::digest(fs::read(PICTURE).unwrap()));
+    let cards = json!([{ "game": game, "picture": picture }]);
+    sign(6, json!({ "id": world.server, "cards": cards }));
+    let engine = world.engine();
+    let list = engine.servers().await.unwrap();
+    assert_eq!(list.servers[0].picture.as_ref(), Some(&picture));
+    let shown = engine.picture(&picture).await.unwrap().unwrap();
+    assert!(shown.starts_with("data:image/png;base64,"));
 }
 
 #[tokio::test]
@@ -392,4 +428,51 @@ async fn a_game_starts_in_the_layer_that_the_player_has_chosen() {
     let modules = path.join("module").display().to_string();
     let expected = ["run", &title, &title, &modules, "session"];
     assert_eq!(seen.lines().collect::<Vec<_>>(), expected);
+}
+
+/// Answers each request for the list like a Hub that carries it.
+async fn hub_with_list(file: String) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut visitor, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let length = visitor.read(&mut request).await.unwrap();
+            let is_list = request[..length].starts_with(b"GET /crustline/v1/approved ");
+            let (status, file) = if is_list {
+                ("200 OK", file.as_str())
+            } else {
+                ("404 Not Found", "")
+            };
+            let length = file.len();
+            let answer = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{file}"
+            );
+            visitor.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    format!("http://{address}")
+}
+
+#[tokio::test]
+async fn a_hub_is_enough_for_the_approved_list() {
+    let (list, key) = approved(7, json!({ "id": "07".repeat(32) }));
+    let hub = hub_with_list(list.clone()).await;
+    let launcher = tempfile::tempdir().unwrap();
+    let brand = launcher.path().join("brand");
+    fs::create_dir(&brand).unwrap();
+    let text = json!({
+        "name": "Example", "id": "com.example.launcher",
+        "network": NETWORK, "hubs": [hub], "allow_networks": ["127.0.0.0/8"],
+        "approved": { "from": [], "keys": [key] },
+        "game": { "id": GAME, "start": { "kind": "program", "program": "none" } },
+    });
+    fs::write(brand.join("brand.json"), text.to_string()).unwrap();
+    let data = launcher.path().join("data");
+    let engine = Engine::open(&brand, launcher.path(), &data).unwrap();
+    engine.servers().await.unwrap();
+    // It is kept for a start without any place.
+    let kept = fs::read_to_string(data.join("com.example.launcher/approved.json"));
+    assert_eq!(kept.unwrap(), list);
 }

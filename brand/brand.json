@@ -19,8 +19,7 @@
   ],
   "approved": {
     "from": [
-      "https://raw.githubusercontent.com/crustline-org/opentrack-launcher/main/brand/approved.json",
-      "https://cdn.jsdelivr.net/gh/crustline-org/opentrack-launcher@main/brand/approved.json"
+      "https://opentrack-server-pictures.b-cdn.net/approved.json"
     ],
     "keys": [
       "025656f5b74dbc99b4d4a5a8708f48e94c98942726ed748e165f1fc47fd9d9eaca",

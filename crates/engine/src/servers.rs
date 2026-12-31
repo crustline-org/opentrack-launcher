@@ -45,7 +45,8 @@ pub struct Project {
 }
 
 /// `name`, `players`, `max_players`, `queue`, `languages`, `mode` and the text of a ban
-/// are the word of the server, unless the owner of the launcher has signed a card.
+/// are the word of the server, unless the owner of the launcher has signed another one.
+/// The picture is shown only if the owner has approved it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Server {
     pub id: String,
@@ -102,59 +103,78 @@ impl Choice {
         match self {
             Self::All => None,
             Self::Only(only) => only.iter().position(|one| *one == id),
-            Self::Approved(list) => list.place(&id.0),
+            // Those that nobody has looked at come last.
+            Self::Approved(list) => Some(list.place(&id.0).unwrap_or(usize::MAX)),
         }
     }
 
-    fn word(&self, id: SubjectId, game: &str) -> Word<'_> {
+    fn word(&self, id: SubjectId, said: &Announcement) -> Word<'_> {
         match self {
             Self::All => Word::Free,
             Self::Only(_) if self.place(id).is_some() => Word::Free,
             Self::Only(_) => Word::Hidden,
-            Self::Approved(list) => list.word(&id.0, game),
+            Self::Approved(list) => list.word(&id.0, &said.game, &said.name),
         }
     }
 
     /// What players may see of an announcement. `None` for nothing.
     fn shown<'a>(&self, id: SubjectId, said: &'a Announcement) -> Option<Cow<'a, Announcement>> {
-        match self.word(id, &said.game) {
+        let own = &said.about;
+        match self.word(id, said) {
             Word::Hidden => None,
             Word::Free => Some(Cow::Borrowed(said)),
-            Word::Card(card) => Some(Cow::Owned(Announcement {
-                name: card.name.clone(),
+            Word::New => Some(Cow::Owned(Announcement {
                 about: About {
-                    languages: card.languages.clone(),
-                    ..about(&card.mode, &card.summary, card.picture)
+                    picture: None,
+                    ..own.clone()
                 },
+                ..said.clone()
+            })),
+            Word::Card(card) => Some(Cow::Owned(Announcement {
+                name: approved::text(card.name.as_ref(), None).unwrap_or_else(|| said.name.clone()),
+                about: about(own, &card.mode, &card.summary, card.picture),
                 ..said.clone()
             })),
         }
     }
 
-    /// The same for the project that a server names.
+    /// The project that a server names, unless the owner has refused the one that leads it.
     fn project(&self, server: &catalog::Server) -> Option<SubjectId> {
-        let id = server.project?;
-        match self.word(server.id, &server.announcement.game) {
-            Word::Card(card) => {
-                let approved = card.project.as_ref();
-                approved
-                    .is_some_and(|project| project.id.0 == id.0)
-                    .then_some(id)
-            }
-            _ => Some(id),
+        let is_refused = |id: &SubjectId| match self {
+            Self::Approved(list) => list.refused.contains(&id.0),
+            _ => false,
+        };
+        server.project.filter(|id| !is_refused(id))
+    }
+
+    /// What players may see of a project.
+    fn tile<'a>(&self, listed: &'a catalog::ListedProject) -> (String, Cow<'a, About>) {
+        let (name, own) = (&listed.project.name, &listed.project.about);
+        let Self::Approved(list) = self else {
+            return (name.clone(), Cow::Borrowed(own));
+        };
+        match list.project(&listed.id.0) {
+            Some(tile) => (
+                approved::text(tile.name.as_ref(), Some(name)).unwrap_or_else(|| name.clone()),
+                Cow::Owned(about(own, &tile.mode, &tile.summary, tile.picture)),
+            ),
+            None if list.is_open => (name.clone(), Cow::Owned(about(own, &None, &None, None))),
+            None => (name.clone(), Cow::Borrowed(own)),
         }
     }
 }
 
+/// The words of the owner before those of the server, and only the approved picture.
 fn about(
+    own: &About,
     mode: &Option<String>,
     summary: &Option<String>,
     picture: Option<approved::Hash>,
 ) -> About {
     About {
-        languages: Vec::new(),
-        mode: mode.clone(),
-        summary: summary.clone(),
+        languages: own.languages.clone(),
+        mode: approved::text(mode.as_ref(), own.mode.as_ref()),
+        summary: approved::text(summary.as_ref(), own.summary.as_ref()),
         picture: picture.map(|hash| PictureHash(hash.0)),
     }
 }
@@ -220,26 +240,12 @@ pub fn projects(
     servers: &[Server],
 ) -> Vec<Project> {
     let listed = catalog.projects.iter().map(|listed| {
-        let approved = match choice {
-            Choice::Approved(list) => list.project(&listed.id.0),
-            _ => None,
-        };
-        let (name, about) = match approved {
-            Some(tile) => (
-                &tile.name,
-                Cow::Owned(About {
-                    // Codes say nothing that would need an approval.
-                    languages: listed.project.about.languages.clone(),
-                    ..about(&tile.mode, &tile.summary, tile.picture)
-                }),
-            ),
-            None => (&listed.project.name, Cow::Borrowed(&listed.project.about)),
-        };
+        let (name, about) = choice.tile(listed);
         let id = hex::encode(listed.id.0);
         Project {
             is_favourite: history.favourites.contains(&id),
             id,
-            name: clean(name),
+            name: clean(&name),
             languages: about.languages.clone(),
             mode: about.mode.as_deref().map(clean),
             summary: about.summary.as_deref().map(clean),
@@ -386,21 +392,30 @@ mod tests {
         };
         let card = approved::Card {
             game: "one".into(),
-            name: "Quiet".into(),
+            name: Some("Quiet".into()),
+            mode: Some(String::new()),
             summary: Some("By the sea".into()),
             picture: Some(approved::Hash([7; 32])),
             ..approved::Card::default()
         };
         let server = |id: u8, cards| approved::Server {
             id: [id; 32],
+            name: String::new(),
             cards,
         };
-        let choice = Choice::Approved(Arc::new(approved::List {
+        let list = approved::List {
             version: 1,
             servers: vec![server(1, Some(vec![card])), server(2, None)],
             pictures: Vec::new(),
-        }));
-        let show = |id: u8, game: &str| {
+            is_open: false,
+            refused: vec![[4; 32]],
+        };
+        let open = approved::List {
+            is_open: true,
+            ..list.clone()
+        };
+        let [choice, open] = [list, open].map(|list| Choice::Approved(Arc::new(list)));
+        let show_in = |choice: &Choice, id: u8, game: &str| {
             let said = said(game);
             let shown = choice.shown(SubjectId([id; 32]), &said)?;
             Some(listed_server(
@@ -409,6 +424,7 @@ mod tests {
                 &Setup::default(),
             ))
         };
+        let show = |id, game| show_in(&choice, id, game);
         let shown = show(1, "one").unwrap();
         assert_eq!((shown.name.as_str(), shown.players), ("Quiet", Some(5)));
         assert_eq!(shown.summary.as_deref(), Some("By the sea"));
@@ -416,5 +432,10 @@ mod tests {
         // A list from before there were cards.
         assert_eq!(show(2, "one").unwrap().name, "Rude");
         assert_eq!((show(1, "two"), show(3, "one")), (None, None));
+        // In an open list, a new server has its own words, but no picture.
+        let new = show_in(&open, 3, "one").unwrap();
+        assert_eq!((new.name.as_str(), new.picture), ("Rude", None));
+        assert_eq!(show_in(&open, 4, "one"), None);
+        assert!(open.place(SubjectId([3; 32])) > open.place(SubjectId([2; 32])));
     }
 }
