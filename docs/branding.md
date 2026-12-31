@@ -69,7 +69,12 @@ On Windows, the launcher looks for a newer version of itself at the start and ev
 3. **Let GitHub sign.** In the settings of your repository, make the environment `release`, only for the branch `main`, with the secrets `UPDATE_KEY` (the content of `updates.key`) and `UPDATE_KEY_PASSWORD`.
 4. **Publish.** Raise `version` in `Cargo.toml`, write `docs/releases/VERSION.md` and run the workflow "Release".
 
-An update replaces the files that its installer contains and leaves all others, so a starter in `extra` that is not public stays as it is. Give players a new one before an update that needs it.
+An update replaces the files that its installer contains, a starter in `extra` too, and leaves all others.
+
+**The starter of OpenTrack** is closed, so its files are not in this repository. They wait in a draft release, and `module.sha256` names exactly the ones that belong to the next version. The workflow takes no others. To change them:
+
+1. Put the sums of the new files into `module.sha256`.
+2. Make a draft release with the files. Its name is `module-` with the first 12 characters of `sha256sum < module.sha256`. Never publish it.
 
 > [!NOTE]
 > A player who opens a new installer by hand is asked whether to remove the old version first. That also removes a starter that came with the old installer.

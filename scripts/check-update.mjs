@@ -1,10 +1,11 @@
 // Installs the launcher, lets it update itself as a player would, and looks
-// whether the module beside it is still there. Changes this Windows account, so
+// whether the module beside it is the one of the newer installer, which has the
+// files of `extra/opentrack`. Changes this Windows account, so
 // it is meant for a computer that is thrown away. Needs an administrator.
 //
 // Usage: node scripts/check-update.mjs INSTALLER NEWER_INSTALLER NEWER_VERSION
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -57,9 +58,11 @@ const right = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8"
 
 check(spawnSync(installer, ["/S"]).status === 0, "the launcher is installed");
 const before = installed();
-const module = join(folder, "opentrack", "opentrack-start.exe");
-mkdirSync(dirname(module), { recursive: true });
-writeFileSync(module, "a module");
+// As if the player had got an older module by hand.
+const module = join(folder, "opentrack");
+const files = readdirSync(join(root, "extra", "opentrack"));
+mkdirSync(module, { recursive: true });
+for (const file of files) writeFileSync(join(module, file), "an older module");
 
 // WebView2 takes no notice of the variable with the same meaning here.
 const POLICY = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
@@ -118,7 +121,10 @@ check((await call("new_launcher")).value?.version === version, `version ${versio
 void call("install_launcher", INSTALL);
 for (let attempt = 0; attempt < 90 && installed() !== version; attempt++) await sleep(1000);
 check(installed() === version, `version ${version} is installed`);
-check(readFileSync(module, "utf8") === "a module", "the module is still there");
+for (const file of files) {
+  const isNew = readFileSync(join(module, file)).equals(readFileSync(join(root, "extra", "opentrack", file)));
+  check(isNew, `${file} is the one of the newer installer`);
+}
 for (let attempt = 0; attempt < 30 && running() === "0"; attempt++) await sleep(1000);
 check(running() === "1", "the launcher has opened again");
 powershell("Stop-Process -Name opentrack-launcher");
