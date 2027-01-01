@@ -38,7 +38,8 @@
         "additionalProperties": false,
         "properties": {
           "label": { "type": "string" },
-          "url": { "type": "string", "pattern": "^https://" }
+          "url": { "type": "string", "pattern": "^https://" },
+          "icon": { "type": ["string", "null"], "description": "SVG, PNG, JPEG or WebP file in this folder. With it, the link is also at the top of the window." }
         }
       }
     },

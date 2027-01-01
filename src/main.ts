@@ -236,7 +236,18 @@ class Launcher implements Context {
       el("span", { class: "avatar", "aria-hidden": "true" }, (nickname[0] ?? "?").toLocaleUpperCase()),
       el("span", {}, nickname),
     );
-    const top = titleBar(look.name, version, look.logo, ...(hasMenu ? [menu, ...(renew ? [renew] : []), me] : []));
+    const contacts = look.links.flatMap(({ label, icon }, index) =>
+      icon === null
+        ? []
+        : [
+            el(
+              "button",
+              { class: "contact", title: label, "aria-label": label, onclick: () => void this.engine.openLink(index) },
+              el("img", { src: icon, alt: "" }),
+            ),
+          ],
+    );
+    const top = titleBar(look.name, version, look.logo, ...(hasMenu ? [menu, ...(renew ? [renew] : []), ...contacts, me] : contacts));
     this.top.replaceWith(top);
     this.top = top;
   }

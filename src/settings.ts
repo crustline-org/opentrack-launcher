@@ -55,7 +55,7 @@ export class SettingsPage {
           el(
             "button",
             { type: "button", class: "quiet", onclick: () => void this.context.engine.openLink(index) },
-            icon("link"),
+            link.icon === null ? icon("link") : el("img", { src: link.icon, alt: "" }),
             link.label,
           ),
         ),
