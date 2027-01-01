@@ -93,13 +93,18 @@ function run(expression) {
   return new Promise((resolve) => {
     socket.addEventListener("message", ({ data }) => {
       const answer = JSON.parse(data);
-      if (answer.id === id) resolve(answer.result.result.value);
+      if (answer.id === id) resolve(answer.result?.result?.value);
     });
     socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
   });
 }
 const call = (command, args = "{}") =>
   run(`window.__TAURI_INTERNALS__.invoke("${command}", ${args}).then((value) => ({ value }), (problem) => ({ problem }))`);
+// The window is there a moment before its page is.
+for (let attempt = 0; !(await run("Boolean(window.__TAURI_INTERNALS__)")); attempt++) {
+  if (attempt === 60) throw new Error("the page of the launcher has not started");
+  await sleep(500);
+}
 // What `Channel` of @tauri-apps/api turns into.
 const INSTALL = "{ onProgress: `__CHANNEL__:${window.__TAURI_INTERNALS__.transformCallback(() => {})}` }";
 
