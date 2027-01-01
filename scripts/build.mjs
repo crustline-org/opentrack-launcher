@@ -61,5 +61,7 @@ const config = {
   productName: brand.name,
   identifier: brand.id,
   bundle: { resources },
+  // The installer registers it. No plugin is needed, because the link comes as an argument.
+  ...(brand.scheme && { plugins: { "deep-link": { desktop: { schemes: [brand.scheme] } } } }),
 };
 run("build", "--config", JSON.stringify(config), ...options);

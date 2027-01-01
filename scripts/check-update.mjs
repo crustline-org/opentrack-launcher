@@ -105,6 +105,20 @@ for (let attempt = 0; !(await run("Boolean(window.__TAURI_INTERNALS__)")); attem
   if (attempt === 60) throw new Error("the page of the launcher has not started");
   await sleep(500);
 }
+// As a site would open it. Windows starts another launcher, which passes the link on.
+const { scheme } = JSON.parse(readFileSync(file, "utf8"));
+const heard = "window.__TAURI_INTERNALS__.transformCallback(() => { window.hasHeard = true; })";
+await call("plugin:event|listen", `{ event: "wanted", target: { kind: "Any" }, handler: ${heard} }`);
+powershell(`Start-Process '${scheme}://server/${"0a".repeat(32)}'`);
+let hasHeard = false;
+for (let attempt = 0; attempt < 40 && !hasHeard; attempt++) {
+  await sleep(500);
+  hasHeard = await run("Boolean(window.hasHeard)");
+}
+check(hasHeard, "the page hears of a link that a site has opened");
+for (let attempt = 0; attempt < 20 && running() !== "1"; attempt++) await sleep(500);
+check(running() === "1", "the link has left only one launcher");
+
 // What `Channel` of @tauri-apps/api turns into.
 const INSTALL = "{ onProgress: `__CHANNEL__:${window.__TAURI_INTERNALS__.transformCallback(() => {})}` }";
 

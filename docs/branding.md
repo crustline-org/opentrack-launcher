@@ -21,6 +21,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 |---|---|
 | `name` | Name of the launcher and its window |
 | `id` | 3 to 64 letters, digits, dots or dashes |
+| `scheme` | Beginning of the [links](#links-from-a-site) that open the launcher, such as `opentrack`. It belongs to one launcher on a computer, so choose your own |
 | `tagline` | Line beside the number of players if there is no chart, by language: `{"en": "…"}` |
 | `logo`, `background` | A square sign beside the name, and a picture behind the servers. SVG, PNG, JPEG or WebP files in this folder, up to 8 MB. While players wait, the ring of OpenTrack opens and turns. With another logo there is only text |
 | `theme`, `colors` | See [below](#colours) |
@@ -269,6 +270,10 @@ The list says which servers are shown and in which order. It can also have a car
 With `open`, the list also lets in servers that it does not name. They appear at once, with their own texts, but without pictures and below those that you have approved. A new server with the name of one in the list is not shown until you decide about it. The servers in `refused` are never shown. Their owners can come back with a new identity, so look at new servers from time to time.
 
 If a card names a picture that no Hub has, the launcher looks for a file with its SHA-256 as the name in the folder `pictures` beside each address of `from`. The list can also name other folders, such as that of a CDN, which are asked first.
+
+## Links from a site
+
+With `"scheme": "example"`, the installer tells the system that links such as `example://server/<ServerID>` belong to the launcher. The link opens it, or brings the open one to the front, and shows the server with its button to join. The number of a [server without a node](#servers-without-a-node) works as well. The game does not start by itself, because any site can have such a link. On Linux, only the `.deb` package does this.
 
 ## Servers without a node
 

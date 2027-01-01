@@ -19,6 +19,8 @@
 //   ?launcher      a newer launcher is there, =fails if it cannot be installed,
 //                  =unknown if the site does not answer
 //   ?release       a published launcher and not a trial build
+//   ?server=ID     a site has opened the launcher at this server, =outside or =project
+//                  for one of those, =gone for one that is not in the list
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -363,6 +365,13 @@ export function demo(options: URLSearchParams): Engine {
     gameIn: async (directory) => ({ directory, name: "", is_chosen: true }),
     chooseProgram: async () => "D:\\Tools\\mine.exe",
     chooseDirectory: async () => "C:\\Games\\Mine",
+    wantedServer: async () => {
+      const wanted = options.get("server");
+      options.delete("server");
+      const places: Record<string, string> = { outside: OUTSIDE.at(-1)!.id, project: SERVERS[2]!.id, gone: id(1, "b") };
+      return wanted === null ? null : (places[wanted] ?? wanted);
+    },
+    onWanted: () => {},
     openLink: async (index) => console.log(`link ${index}`),
   };
 }
