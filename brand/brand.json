@@ -10,6 +10,7 @@
   "background": null,
   "colors": {},
   "links": [
+    { "label": "Fluxer", "url": "https://fluxer.gg/wwuT6YjS", "icon": "fluxer.png" },
     { "label": "crustline.online", "url": "https://crustline.online" }
   ],
   "network": "6372757374706f63",

@@ -9,7 +9,8 @@ export interface Look {
   background: string | null;
   theme: "dark" | "blue" | "light";
   colors: Record<string, string>;
-  links: { label: string; url: string }[];
+  /** Those with an icon are also at the top of the window. */
+  links: { label: string; url: string; icon: string | null }[];
   /** For the owners of servers without a node, if those are shown. */
   for_owners: string | null;
   is_configured: boolean;

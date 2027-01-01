@@ -183,6 +183,7 @@ export function demo(options: URLSearchParams): Engine {
   return {
     look: async () => {
       const { default: logo } = await import("../brand/logo.svg?raw");
+      const { default: fluxer } = await import("../brand/fluxer.png?inline");
       return {
         name: brand.name,
         tagline: brand.tagline,
@@ -190,7 +191,7 @@ export function demo(options: URLSearchParams): Engine {
         background: null,
         theme: (options.get("theme") ?? "dark") as Look["theme"],
         colors: brand.colors,
-        links: brand.links,
+        links: brand.links.map((link) => ({ ...link, icon: "icon" in link ? fluxer : null })),
         for_owners: "https://crustline.online",
         is_configured: state !== "unconfigured",
         has_own_servers: false,
