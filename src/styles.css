@@ -1556,6 +1556,17 @@ form .warning {
   color: var(--warning);
 }
 
+/* A new list is on its way. Most come too soon to be noticed. */
+.body[aria-busy="true"] .total {
+  animation: wait 1s ease-in-out 0.3s infinite alternate;
+}
+
+@keyframes wait {
+  to {
+    opacity: 0.4;
+  }
+}
+
 @keyframes turn {
   to {
     transform: rotate(1turn);
@@ -1572,6 +1583,11 @@ form .warning {
   .stages .current::before,
   .rail.busy::before {
     animation-duration: 6s;
+  }
+
+  .body[aria-busy="true"] .total {
+    animation: none;
+    opacity: 0.6;
   }
 }
 

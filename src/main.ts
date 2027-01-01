@@ -15,7 +15,8 @@ import { SettingsPage } from "./settings";
 import { chooseLanguage, t } from "./texts";
 import { welcome } from "./welcome";
 
-const REFRESH_MS = 60_000;
+/** As often as the list in the game. */
+const REFRESH_MS = 30_000;
 const UPDATE_MS = 4 * 3_600_000;
 const VIEWS: View[] = ["servers", "favourites", "recent", "bans"];
 
@@ -87,7 +88,16 @@ class Launcher implements Context {
     this.pictures = new Pictures(engine);
   }
 
+  /** The keys that would load the whole page again only bring a new list. */
+  private onKey(event: KeyboardEvent) {
+    const isReload = event.key === "F5" || ((event.ctrlKey || event.metaKey) && event.code === "KeyR");
+    if (!isReload) return;
+    event.preventDefault();
+    if (!event.repeat && this.look.is_configured) void this.refresh();
+  }
+
   async start() {
+    addEventListener("keydown", (event) => this.onKey(event));
     this.setLanguage();
     app.replaceChildren(this.top, this.body);
     this.drawTop(false);
@@ -97,9 +107,12 @@ class Launcher implements Context {
     }
     void this.installation.start();
     void this.refresh();
-    setInterval(() => {
+    const refreshIfSeen = () => {
       if (!document.hidden) void this.refresh();
-    }, REFRESH_MS);
+    };
+    setInterval(refreshIfSeen, REFRESH_MS);
+    // The list is old if the window was minimized.
+    document.addEventListener("visibilitychange", refreshIfSeen);
     void this.lookForUpdate();
     setInterval(() => void this.lookForUpdate(), UPDATE_MS);
     await this.open();
@@ -275,6 +288,7 @@ class Launcher implements Context {
   async refresh() {
     if (this.isLoading) return;
     this.isLoading = true;
+    this.body.ariaBusy = "true";
     let list: ServerList;
     try {
       list = await this.engine.servers();
@@ -285,6 +299,7 @@ class Launcher implements Context {
     if (!this.list) await this.servers?.loader?.finish();
     this.list = list;
     this.isLoading = false;
+    this.body.ariaBusy = null;
     this.entries = group(this.list.servers, this.list.projects, this.look.has_own_servers);
     // Not there yet while somebody is choosing a name.
     this.servers?.update();
