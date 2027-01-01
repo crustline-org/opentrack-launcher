@@ -230,11 +230,17 @@ async fn choose_program(app: AppHandle) -> Option<PathBuf> {
 
 /// Opens a link of the brand in the browser. The page names it by its number
 /// and cannot open anything else.
+/// One of the links of the brand, or without a number the page for the owners of servers
+/// that are not connected.
 #[tauri::command]
-fn open_link(launcher: State<'_, Launcher>, index: usize) -> Result<()> {
-    let links = &launcher.engine()?.look().links;
-    let link = links.get(index).ok_or(Code::Other)?;
-    open::that_detached(link.url.as_str()).map_err(|error| Problem::new(Code::Other, error))
+fn open_link(launcher: State<'_, Launcher>, index: Option<usize>) -> Result<()> {
+    let look = launcher.engine()?.look();
+    let url = match index {
+        Some(index) => look.links.get(index).map(|link| &link.url),
+        None => look.for_owners.as_ref(),
+    };
+    let url = url.ok_or(Code::Other)?;
+    open::that_detached(url.as_str()).map_err(|error| Problem::new(Code::Other, error))
 }
 
 fn main() {

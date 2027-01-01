@@ -11,6 +11,8 @@ export interface Look {
   colors: Record<string, string>;
   /** Those with an icon are also at the top of the window. */
   links: { label: string; url: string; icon: string | null }[];
+  /** For the owners of servers without a node, if those are shown. */
+  for_owners: string | null;
   is_configured: boolean;
   has_own_servers: boolean;
   asks_for_game: boolean;
@@ -82,6 +84,8 @@ export interface Server {
   project: string | null;
   hubs: number;
   is_saved: boolean;
+  /** From the official list of its multiplayer. It runs no node, so nobody signs in. */
+  is_outside: boolean;
   /** Codes such as `en`, the main one first. */
   languages: string[];
   mode: string | null;
@@ -220,7 +224,8 @@ export interface Engine {
   installLauncher(onProgress: (progress: Progress) => void): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;
-  openLink(index: number): Promise<void>;
+  /** A link of the brand, or the page for owners without an index. */
+  openLink(index: number | null): Promise<void>;
 }
 
 const real: Engine = {

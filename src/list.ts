@@ -122,9 +122,11 @@ export class ListPage {
   }
 
   private drawHead() {
-    const { entries, totals } = this;
+    const { totals } = this;
     const { lang } = document.documentElement;
     const { look } = this.context;
+    // Those that are not connected are not ours to count.
+    const entries = this.entries.filter(({ isOutside }) => !isOutside);
     const online = entries.reduce((sum, { players }) => sum + (players ?? 0), 0);
     const listed = entries.flatMap(({ servers }) => servers).filter(({ players }) => players !== null).length;
     const fact = (name: string, count: number) => el("span", {}, name, " ", el("strong", {}, number(count)));
@@ -286,8 +288,14 @@ export class ListPage {
     } else {
       const shown = found.slice(this.page * PAGE, (this.page + 1) * PAGE);
       const parts: HTMLElement[] = [];
-      for (let start = 0; start < shown.length; start += this.columns) {
-        const row = shown.slice(start, start + this.columns);
+      const first = shown.findIndex(({ isOutside }) => isOutside);
+      const end = first < 0 ? shown.length : first;
+      for (let start = 0; start < shown.length; ) {
+        if (start === end) parts.push(this.outsideHead());
+        // The second section begins with a row of its own.
+        const stop = Math.min(start + this.columns, start < end ? end : shown.length);
+        const row = shown.slice(start, stop);
+        start = stop;
         parts.push(el("div", { class: "band" }, ...row.map((entry) => this.tile(entry))));
         const open = row.findIndex((entry) => this.isOpen && entry.id === this.chosen);
         if (open >= 0) parts.push(this.panel(row[open]!, open));
@@ -296,6 +304,10 @@ export class ListPage {
     }
     if (key !== undefined) bands.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
     this.drawBar();
+  }
+
+  private outsideHead(): HTMLElement {
+    return el("div", { class: "outside-head" }, el("h2", {}, t("outside")), el("p", {}, t("outside.text")));
   }
 
   private empty(): HTMLElement {
@@ -349,6 +361,7 @@ export class ListPage {
     const queue = server.queue ?? 0;
     if (server.ban) return { text: t("tag.banned"), isBusy: true };
     if (server.fit === "no") return { text: t("tag.does_not_fit"), isBusy: true };
+    if (server.is_outside && room(server) === "free") return { text: t("outside.entry"), isBusy: false };
     if (server.players === null) return { text: t("not_listed"), isBusy: false };
     if (queue > 0) return { text: t("room.queue", { count: number(queue) }), isBusy: true };
     const texts = { free: t("room.free"), full: t("room.full"), unknown: "" };
@@ -388,7 +401,7 @@ export class ListPage {
       "button",
       {
         type: "button",
-        class: isChosen ? "entry on" : "entry",
+        class: `entry${isChosen ? " on" : ""}${entry.isOutside ? " outside" : ""}`,
         "data-key": entry.id,
         "aria-pressed": entry.isProject ? null : String(isChosen),
         "aria-expanded": entry.isProject ? String(isChosen && this.isOpen) : null,
@@ -500,6 +513,8 @@ export class ListPage {
     const favourite = t(entry.isFavourite ? "favourite.remove" : "favourite.add");
     const ping = el("span", { class: "ping" }, this.pingText(server.id));
     const small = el("div", { class: "spark" });
+    // Nobody measures these for a server without a node.
+    ping.hidden = small.hidden = server.is_outside;
     this.bar.replaceChildren(
       this.context.pictures.show(shown),
       el(
@@ -529,6 +544,7 @@ export class ListPage {
       el("div", { class: "size" }, this.count(shown), ping),
       el("div", { class: "actions" }, ...this.actions(entry, server, isWhole)),
     );
+    if (server.is_outside) return;
     void this.measure(server.id, ping);
     void this.drawSpark(isWhole ? entry.servers.map(({ id }) => id) : [server.id], small);
   }
@@ -542,6 +558,7 @@ export class ListPage {
     if (server.fit === "no") return warning([t("fit.no"), ...server.reasons].join(". "));
     if (!player.has_chip) return warning(`${t("chip.missing")}. ${t("chip.missing_text")}`);
     if (missing) return warning(t("client.missing", { name: missing }));
+    if (server.is_outside) return { text: t("outside.warning"), isWarning: false };
     const isListed = server.players !== null;
     const text = server.summary ?? entry.summary ?? entry.mode ?? "";
     return { text: isListed ? text : t("not_listed"), isWarning: false };
@@ -566,7 +583,14 @@ export class ListPage {
         button(t("view.servers"), "primary", () => this.open(entry, true)),
       ];
     }
-    return [button(t(room(server) === "full" ? "join_queue" : "join"), "primary", play, !canPlay)];
+    const isFull = room(server) === "full";
+    if (server.is_outside) {
+      return [
+        button(t("outside.mine"), "outline", () => void this.context.engine.openLink(null)),
+        button(t("join"), "primary", play, !canPlay || isFull),
+      ];
+    }
+    return [button(t(isFull ? "join_queue" : "join"), "primary", play, !canPlay)];
   }
 
   private pingText(id: string): string {

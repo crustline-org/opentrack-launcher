@@ -29,6 +29,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 | `hubs` | `https://192.0.2.1:8443#<HubID>`. With the HubID, nobody else can answer in its place |
 | `servers` | ServerIDs in the order in which players see them |
 | `approved` | Instead of `servers`, [a list that you sign](#a-list-that-you-can-change) |
+| `outside` | `{"owners": "https://…"}` shows [servers without a node](#servers-without-a-node) |
 | `history` | `https://` address of a collector that publishes how many players there were. Without it, there are no charts |
 | `updates` | See [below](#updates). Without it, players install new versions themselves |
 | `game` | See [below](#the-game) |
@@ -230,7 +231,8 @@ The starter gets these arguments, then your own, then `--report --` and the comm
 | `--nickname` | What the player wants to be called |
 | `--history` | As in `brand.json`, if it is there |
 | `--approved` | A file with [your signed list](#a-list-that-you-can-change), if `approved` is there. Check its signature, because anybody can change the file |
-| `--join` | ServerID, if the player has chosen a server in the launcher |
+| `--outside` | No value. Only if `outside` is there: the list in the game shows servers without a node too |
+| `--join` | ServerID, or the number of a [server without a node](#servers-without-a-node), if the player has chosen a server in the launcher |
 | The `arguments` of the module | See above |
 | `--mods-variable` | The `modules_variable` of the layer, if it has one and the starter loads the module |
 | `--name` | The `name` of the module. Only if there are several |
@@ -267,6 +269,14 @@ The list says which servers are shown and in which order. It can also have a car
 With `open`, the list also lets in servers that it does not name. They appear at once, with their own texts, but without pictures and below those that you have approved. A new server with the name of one in the list is not shown until you decide about it. The servers in `refused` are never shown. Their owners can come back with a new identity, so look at new servers from time to time.
 
 If a card names a picture that no Hub has, the launcher looks for a file with its SHA-256 as the name in the folder `pictures` beside each address of `from`. The list can also name other folders, such as that of a CDN, which are asked first.
+
+## Servers without a node
+
+Most servers of a multiplayer run no node yet. With `outside`, the launcher shows them in a section of their own, below the others and without pictures. The Hubs in `hubs` [take them from the official lists](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-hub/README.md#servers-without-a-node) of the multiplayers. Only Hubs with a HubID are asked, because this list is not signed.
+
+Players enter such a server in the ordinary way of its multiplayer: nobody signs in, and bans of Crustline do not count. The launcher says so. `owners` is the page that the button *This is my server* opens.
+
+Each of these servers has a number that looks like a ServerID: the SHA-256 of `opentrack outside server v1`, its game and its address, with a line break between them. To hide one, put its number into `refused` of your list. A server with a node that is in your list takes the place of the one with the same address.
 
 ## Change more than the brand
 

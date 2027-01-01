@@ -1645,3 +1645,39 @@ form .warning {
     padding: 0 2px;
   }
 }
+
+/* Servers that are not connected, below the others. */
+.outside-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.outside-head:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.outside-head h2 {
+  font-size: 18px;
+}
+
+.outside-head p {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.entry.outside:not(.on) {
+  background: transparent;
+}
+
+.spark[hidden],
+.ping[hidden] {
+  display: none;
+}

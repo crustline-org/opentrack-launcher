@@ -61,6 +61,9 @@ pub struct Brand {
     /// The same, but the owner can change the list after the release.
     #[serde(default)]
     pub approved: Option<Approved>,
+    /// Shows servers that run no node, apart from the others.
+    #[serde(default)]
+    pub outside: Option<Outside>,
     pub game: Game,
     /// Where a collector publishes how many players there were, such as
     /// `https://example.org/data`. Hubs keep no history.
@@ -73,6 +76,15 @@ pub struct Brand {
     /// Only for tests in a local network.
     #[serde(default, deserialize_with = "parsed")]
     pub allow_networks: Vec<AddressRange>,
+}
+
+/// The Hubs take these servers from the official lists of their multiplayers, see
+/// `opentrack_approved::outside`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Outside {
+    /// Where the owner of such a server reads how to connect it.
+    pub owners: Url,
 }
 
 /// A list of servers that the owner has signed, see `opentrack_approved`.
@@ -304,6 +316,8 @@ pub struct Look {
     pub theme: Theme,
     pub colors: BTreeMap<String, String>,
     pub links: Vec<ShownLink>,
+    /// For the owners of servers without a node, if those are shown.
+    pub for_owners: Option<Url>,
     pub is_configured: bool,
     /// The launcher is for certain servers and not for the whole network.
     pub has_own_servers: bool,
@@ -396,6 +410,16 @@ impl Brand {
             ensure!(
                 approved.from.iter().all(is_safe),
                 "\"approved\" has an address that does not start with https://"
+            );
+        }
+        if let Some(outside) = &self.outside {
+            ensure!(
+                self.approved.is_some(),
+                "\"outside\" needs \"approved\", with which you can hide such a server"
+            );
+            ensure!(
+                is_safe(&outside.owners),
+                "\"outside\" has an address that does not start with https://"
             );
         }
         if let Some(history) = &self.history {
@@ -511,6 +535,7 @@ impl Brand {
             theme: self.theme,
             colors: self.colors.clone(),
             links: links.collect::<Result<_>>()?,
+            for_owners: self.outside.as_ref().map(|outside| outside.owners.clone()),
             is_configured: self.network.is_some(),
             has_own_servers: !self.servers.is_empty() || self.approved.is_some(),
             asks_for_game: self.game.wanted().is_some(),

@@ -134,6 +134,21 @@ async fn the_starter_gets_what_was_found() {
     assert_eq!(stages.last(), Some(&Stage::Running));
     let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
     assert!(!seen.contains("--join"));
+    assert!(!seen.contains("--outside"));
+}
+
+#[tokio::test]
+async fn the_starter_hears_that_servers_without_a_node_are_shown() {
+    let computer = Computer::new();
+    let mut brand = brand();
+    let key = "036254a820fb82e2903ee154455875d230429efdbe0ebb055fbcafbc2da950318e";
+    brand["approved"] = json!({ "from": [], "keys": [key] });
+    brand["outside"] = json!({ "owners": "https://example.org" });
+    computer.write("brand/brand.json", &brand.to_string());
+    let script = r#"printf '%s\n' "$@" > "$0.seen"; echo running"#;
+    computer.play(Some(SERVER), script).await.1.unwrap();
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    assert!(seen.contains(&format!("--join\n{SERVER}\n--outside\n")));
 }
 
 #[tokio::test]
