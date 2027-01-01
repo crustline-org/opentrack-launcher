@@ -98,6 +98,7 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
       game: GAMES[client]!.game,
       project,
       hubs: 3,
+      is_outside: false,
       is_saved: index % 3 === 0 && place === 0,
       played: null,
       ban: null,
@@ -109,6 +110,38 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
     };
   });
 });
+
+/** From the lists of their multiplayers. */
+const OUTSIDE: Server[] = (
+  [
+    ["Порт Юг RP", "app.fastermp", 113, 1000],
+    ["Ocean Mile", "app.vimp", 98, 255],
+    ["Bairro Alto RP", "app.fastermp", 61, 512],
+    ["Night Shift", "app.fastermp", 47, 100],
+    ["Гонки у моста", "app.vimp", 20, 64],
+    ["Capture Point", "app.vimp", 16, 16],
+  ] as const
+).map(([name, game, players, max_players], index) => ({
+  id: id(index, "e"),
+  name,
+  game,
+  players,
+  max_players,
+  queue: 0,
+  project: null,
+  hubs: 0,
+  is_saved: false,
+  is_outside: true,
+  languages: [],
+  mode: null,
+  summary: null,
+  picture: null,
+  is_favourite: false,
+  played: null,
+  ban: null,
+  fit: "unknown",
+  reasons: [],
+}));
 
 /** More people in the evening than in the morning, with a gap where nothing was measured. */
 function series(players: number, points: number, step: number): Series {
@@ -158,6 +191,7 @@ export function demo(options: URLSearchParams): Engine {
         theme: (options.get("theme") ?? "dark") as Look["theme"],
         colors: brand.colors,
         links: brand.links,
+        for_owners: "https://crustline.online",
         is_configured: state !== "unconfigured",
         has_own_servers: false,
         asks_for_game: true,
@@ -188,7 +222,9 @@ export function demo(options: URLSearchParams): Engine {
       player.settings = structuredClone(settings);
     },
     servers: () => {
-      const list: ServerList = { servers: SERVERS, projects: PROJECTS, asked: 3, problem: null };
+      // With `outside`, there are few others, so that both are on the first page.
+      const own = options.has("outside") ? SERVERS.filter(({ project }) => project === null).slice(0, 4) : SERVERS;
+      const list: ServerList = { servers: [...own, ...OUTSIDE], projects: PROJECTS, asked: 3, problem: null };
       if (state === "empty") [list.servers, list.projects] = [[], []];
       if (state === "offline") {
         list.servers = SERVERS.filter((server) => server.is_saved).map((server) => ({
@@ -206,7 +242,7 @@ export function demo(options: URLSearchParams): Engine {
       return after(list);
     },
     setFavourite: async (id, isFavourite) => {
-      const found = [...PROJECTS, ...SERVERS].find((one) => one.id === id);
+      const found = [...PROJECTS, ...SERVERS, ...OUTSIDE].find((one) => one.id === id);
       if (found) found.is_favourite = isFavourite;
     },
     picture: async (hash) => {

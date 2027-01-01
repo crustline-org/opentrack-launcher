@@ -434,6 +434,11 @@ async fn a_game_starts_in_the_layer_that_the_player_has_chosen() {
 
 /// Answers each request for the list like a Hub that carries it.
 async fn hub_with_list(file: String) -> String {
+    hub_with_files(file, String::new()).await
+}
+
+/// The same for the servers without a node.
+async fn hub_with_files(file: String, outside: String) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -441,9 +446,11 @@ async fn hub_with_list(file: String) -> String {
             let (mut visitor, _) = listener.accept().await.unwrap();
             let mut request = vec![0; 4096];
             let length = visitor.read(&mut request).await.unwrap();
-            let is_list = request[..length].starts_with(b"GET /crustline/v1/approved ");
-            let (status, file) = if is_list {
+            let asks = |path: &[u8]| request[..length].starts_with(path);
+            let (status, file) = if asks(b"GET /crustline/v1/approved ") {
                 ("200 OK", file.as_str())
+            } else if asks(b"GET /crustline/v1/outside ") && !outside.is_empty() {
+                ("200 OK", outside.as_str())
             } else {
                 ("404 Not Found", "")
             };
@@ -477,6 +484,46 @@ async fn a_hub_is_enough_for_the_approved_list() {
     // It is kept for a start without any place.
     let kept = fs::read_to_string(data.join("com.example.launcher/approved.json"));
     assert_eq!(kept.unwrap(), list);
+}
+
+#[tokio::test]
+async fn servers_without_a_node_need_the_list_and_the_brand() {
+    // The SHA-256 of what they are, see `opentrack_approved::outside`.
+    let id = "217d8618e4efa7c81b3e393ca7915e8e0c15a45a6e800b2aef7979a55d71b95c";
+    let outside = json!({ "servers": [
+        { "game": GAME, "address": "192.0.2.1:30120", "name": "Harbor", "players": 3, "max_players": 9 },
+        { "game": "another", "address": "192.0.2.2:1", "name": "Other", "players": 3, "max_players": 9 },
+    ]});
+    let show = async |refused: &[&str], is_wanted: bool| {
+        let (list, key) = sign_list(&json!({
+            "network": NETWORK, "version": 1, "open": true, "refused": refused, "servers": [],
+        }));
+        let hub = hub_with_files(list, outside.to_string()).await;
+        let launcher = tempfile::tempdir().unwrap();
+        let brand = launcher.path().join("brand");
+        fs::create_dir(&brand).unwrap();
+        let mut text = json!({
+            "name": "Example", "id": "com.example.launcher",
+            "network": NETWORK, "hubs": [hub], "allow_networks": ["127.0.0.0/8"],
+            "approved": { "from": [], "keys": [key] },
+            "game": { "id": GAME, "start": { "kind": "program", "program": "none" } },
+        });
+        if is_wanted {
+            text["outside"] = json!({ "owners": "https://example.org" });
+        }
+        fs::write(brand.join("brand.json"), text.to_string()).unwrap();
+        let data = launcher.path().join("data");
+        let engine = Engine::open(&brand, launcher.path(), &data).unwrap();
+        engine.servers().await.unwrap().servers
+    };
+    let servers = show(&[], true).await;
+    let [server] = &servers[..] else {
+        panic!("{servers:?}")
+    };
+    assert_eq!((server.id.as_str(), server.name.as_str()), (id, "Harbor"));
+    assert_eq!((server.is_outside, server.players), (true, Some(3)));
+    assert!(show(&[id], true).await.is_empty());
+    assert!(show(&[], false).await.is_empty());
 }
 
 /// A Hub that lets everybody wait, and how many have asked it for servers.

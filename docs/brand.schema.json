@@ -77,6 +77,19 @@
         "file": { "type": "string", "description": "A copy in this folder, for players who cannot reach the addresses." }
       }
     },
+    "outside": {
+      "type": "object",
+      "required": ["owners"],
+      "additionalProperties": false,
+      "description": "Shows servers that run no node, apart from the others. Needs approved.",
+      "properties": {
+        "owners": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "Where the owner of such a server reads how to connect it."
+        }
+      }
+    },
     "game": {
       "type": "object",
       "required": ["id", "start"],

@@ -13,6 +13,7 @@ function server(id: string, rest: Partial<Server> = {}): Server {
     project: null,
     hubs: 1,
     is_saved: false,
+    is_outside: false,
     languages: [],
     mode: null,
     summary: null,
@@ -50,6 +51,12 @@ const names = (wishes: object) =>
   browse(entries, { ...NO_WISHES, ...wishes })
     .map(({ id }) => id)
     .join("");
+
+test("servers without a node come last in any order", () => {
+  const mixed = [server("x", { players: 99, is_outside: true }), server("a", { players: 1 }), server("b", { players: 5 })];
+  const ids = (keepOrder: boolean) => group(mixed, [], keepOrder).map(({ id }) => id).join("");
+  expect([ids(false), ids(true)]).toEqual(["bax", "abx"]);
+});
 
 test("a project counts as one entry with all its players", () => {
   expect(names({})).toBe("pbac");

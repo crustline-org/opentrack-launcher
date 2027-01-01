@@ -85,6 +85,9 @@ pub fn command(
     if let Some(server) = wish.server {
         option("--join", server.into());
     }
+    if brand.outside.is_some() {
+        command.arg("--outside");
+    }
     if let Some((client, file)) = wish.client {
         let way = Way::new(client, file, target.modules_variable);
         let way = way.ok_or_else(|| Problem::new(Code::LayerUnfit, &client.name))?;
