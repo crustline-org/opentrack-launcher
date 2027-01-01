@@ -385,6 +385,21 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+.contact {
+  flex: none;
+  padding: 0 8px;
+}
+
+.contact img {
+  width: 26px;
+  height: 26px;
+}
+
+.links img {
+  width: 18px;
+  height: 18px;
+}
+
 .avatar {
   flex: none;
   width: 28px;
@@ -1621,8 +1636,12 @@ form .warning {
     padding: 0 6px;
   }
 
-  .title-bar .renew,
-  .me {
+  .title-bar .renew {
     padding: 0 8px;
+  }
+
+  .contact,
+  .me {
+    padding: 0 2px;
   }
 }

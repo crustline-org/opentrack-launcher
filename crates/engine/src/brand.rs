@@ -98,11 +98,14 @@ pub enum Theme {
     Light,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
     pub label: String,
     pub url: Url,
+    /// With it, the link is also at the top of the window.
+    #[serde(default)]
+    pub icon: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -300,7 +303,7 @@ pub struct Look {
     pub background: Option<String>,
     pub theme: Theme,
     pub colors: BTreeMap<String, String>,
-    pub links: Vec<Link>,
+    pub links: Vec<ShownLink>,
     pub is_configured: bool,
     /// The launcher is for certain servers and not for the whole network.
     pub has_own_servers: bool,
@@ -313,6 +316,14 @@ pub struct Look {
     pub has_history: bool,
     /// The game shows the list itself and can start without a server.
     pub starts_alone: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShownLink {
+    pub label: String,
+    pub url: Url,
+    /// A `data:` address, as of the logo.
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -392,6 +403,7 @@ impl Brand {
         }
         ensure!(!self.game.id.is_empty(), "\"game\": \"id\" is empty");
         let mut files: Vec<_> = self.logo.iter().chain(&self.background).collect();
+        files.extend(self.links.iter().filter_map(|link| link.icon.as_ref()));
         let approved = self.approved.iter();
         files.extend(approved.filter_map(|approved| approved.file.as_ref()));
         match &self.game.start {
@@ -484,6 +496,13 @@ impl Brand {
             game: client.game.clone(),
             has_download: client.download.is_some(),
         });
+        let links = self.links.iter().map(|link| {
+            Ok(ShownLink {
+                label: link.label.clone(),
+                url: link.url.clone(),
+                icon: picture(&link.icon)?,
+            })
+        });
         Ok(Look {
             name: self.name.clone(),
             tagline: self.tagline.clone(),
@@ -491,7 +510,7 @@ impl Brand {
             background: picture(&self.background)?,
             theme: self.theme,
             colors: self.colors.clone(),
-            links: self.links.clone(),
+            links: links.collect::<Result<_>>()?,
             is_configured: self.network.is_some(),
             has_own_servers: !self.servers.is_empty() || self.approved.is_some(),
             asks_for_game: self.game.wanted().is_some(),
@@ -629,6 +648,8 @@ mod tests {
         let brand = Brand::read(&directory).unwrap();
         let look = brand.look(&directory).unwrap();
         assert!(look.logo.unwrap().starts_with("data:image/svg+xml;base64,"));
+        let icon = look.links[0].icon.as_ref().unwrap();
+        assert!(icon.starts_with("data:image/png;base64,"));
         // Without a good signature, all launchers would show no servers.
         let approved = brand.approved.unwrap();
         let file = fs::read(directory.join(approved.file.unwrap())).unwrap();
@@ -719,7 +740,7 @@ mod tests {
     #[test]
     fn mistakes_are_named() {
         assert!(read(|_| {}).is_ok());
-        let cases: [(&str, Value, &str); 12] = [
+        let cases: [(&str, Value, &str); 13] = [
             ("history", json!("http://example.org"), "https://"),
             (
                 "updates",
@@ -742,6 +763,11 @@ mod tests {
                 "links",
                 json!([{ "label": "Site", "url": "file:///etc" }]),
                 "https://",
+            ),
+            (
+                "links",
+                json!([{ "label": "Site", "url": "https://example.org", "icon": "../icon.png" }]),
+                "../icon.png",
             ),
             ("colour", json!({}), "colour"),
         ];

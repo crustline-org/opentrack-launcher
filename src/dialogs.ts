@@ -39,7 +39,7 @@ export function openDialog(title: string, canCancel: boolean, onCancel = () => {
   const heading = el("h2", { id: "dialog-title" }, title);
   const dialog = el("dialog", { "aria-labelledby": "dialog-title", "aria-modal": "true" }, picture, heading, body);
   const overlay = el("div", { class: "overlay" }, dialog);
-  const behind = [...document.querySelectorAll<HTMLElement>(".body, .title-bar nav, .title-bar .me, .overlay")].filter((element) => !element.inert);
+  const behind = [...document.querySelectorAll<HTMLElement>(".body, .title-bar nav, .title-bar .me, .title-bar .contact, .overlay")].filter((element) => !element.inert);
   const focused = document.activeElement;
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !canCancel || overlay.inert) return;

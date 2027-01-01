@@ -9,7 +9,8 @@ export interface Look {
   background: string | null;
   theme: "dark" | "blue" | "light";
   colors: Record<string, string>;
-  links: { label: string; url: string }[];
+  /** Those with an icon are also at the top of the window. */
+  links: { label: string; url: string; icon: string | null }[];
   is_configured: boolean;
   has_own_servers: boolean;
   asks_for_game: boolean;
