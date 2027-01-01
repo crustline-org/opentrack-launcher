@@ -29,6 +29,7 @@
     ],
     "file": "approved.json"
   },
+  "outside": { "owners": "https://opentrack.online/owners.html" },
   "history": "https://data.opentrack.online",
   "updates": {
     "from": "https://github.com/crustline-org/opentrack-launcher/releases/latest/download/latest.json",
