@@ -93,13 +93,18 @@ function run(expression) {
   return new Promise((resolve) => {
     socket.addEventListener("message", ({ data }) => {
       const answer = JSON.parse(data);
-      if (answer.id === id) resolve(answer.result.result.value);
+      if (answer.id === id) resolve(answer.result?.result?.value);
     });
     socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
   });
 }
 const call = (command, args = "{}") =>
   run(`window.__TAURI_INTERNALS__.invoke("${command}", ${args}).then((value) => ({ value }), (problem) => ({ problem }))`);
+// The window is there a moment before its page is.
+for (let attempt = 0; !(await run("Boolean(window.__TAURI_INTERNALS__)")); attempt++) {
+  if (attempt === 60) throw new Error("the page of the launcher has not started");
+  await sleep(500);
+}
 // What `Channel` of @tauri-apps/api turns into.
 const INSTALL = "{ onProgress: `__CHANNEL__:${window.__TAURI_INTERNALS__.transformCallback(() => {})}` }";
 
@@ -121,9 +126,17 @@ check((await call("new_launcher")).value?.version === version, `version ${versio
 void call("install_launcher", INSTALL);
 for (let attempt = 0; attempt < 90 && installed() !== version; attempt++) await sleep(1000);
 check(installed() === version, `version ${version} is installed`);
+// The installer writes the program first, and may still hold the files of the module.
+function isNew(file) {
+  try {
+    return readFileSync(join(module, file)).equals(readFileSync(join(root, "extra", "opentrack", file)));
+  } catch {
+    return false;
+  }
+}
 for (const file of files) {
-  const isNew = readFileSync(join(module, file)).equals(readFileSync(join(root, "extra", "opentrack", file)));
-  check(isNew, `${file} is the one of the newer installer`);
+  for (let attempt = 0; attempt < 60 && !isNew(file); attempt++) await sleep(1000);
+  check(isNew(file), `${file} is the one of the newer installer`);
 }
 for (let attempt = 0; attempt < 30 && running() === "0"; attempt++) await sleep(1000);
 check(running() === "1", "the launcher has opened again");

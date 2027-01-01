@@ -83,7 +83,8 @@ jobs:
           mv target/release/bundle/nsis/*.exe "$RUNNER_TEMP/old/setup.exe"
           if [ ! -d extra/opentrack ]; then
             mkdir -p extra/opentrack
-            for file in opentrack-start.exe opentrack.dll; do echo "a newer $file" > "extra/opentrack/$file"; done
+            # As large as the real ones, so that the installer needs as long for them.
+            for file in opentrack-start.exe opentrack.dll; do head -c 20000000 /dev/urandom > "extra/opentrack/$file"; done
           fi
           npm run build -- --bundles nsis --config '{"version":"99.0.0"}'
           mv target/release/bundle/nsis/*.exe "$RUNNER_TEMP/newer.exe"
