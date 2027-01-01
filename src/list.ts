@@ -89,6 +89,7 @@ export class ListPage {
     this.open(entry, entry.isProject);
     this.server = server;
     this.drawBands();
+    this.bands.querySelector(".entry.on")?.scrollIntoView({ block: "nearest" });
   }
 
   get view(): View {
