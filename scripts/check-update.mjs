@@ -126,9 +126,17 @@ check((await call("new_launcher")).value?.version === version, `version ${versio
 void call("install_launcher", INSTALL);
 for (let attempt = 0; attempt < 90 && installed() !== version; attempt++) await sleep(1000);
 check(installed() === version, `version ${version} is installed`);
+// The installer writes the program first, and may still hold the files of the module.
+function isNew(file) {
+  try {
+    return readFileSync(join(module, file)).equals(readFileSync(join(root, "extra", "opentrack", file)));
+  } catch {
+    return false;
+  }
+}
 for (const file of files) {
-  const isNew = readFileSync(join(module, file)).equals(readFileSync(join(root, "extra", "opentrack", file)));
-  check(isNew, `${file} is the one of the newer installer`);
+  for (let attempt = 0; attempt < 60 && !isNew(file); attempt++) await sleep(1000);
+  check(isNew(file), `${file} is the one of the newer installer`);
 }
 for (let attempt = 0; attempt < 30 && running() === "0"; attempt++) await sleep(1000);
 check(running() === "1", "the launcher has opened again");
