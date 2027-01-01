@@ -106,8 +106,9 @@ export class ListPage {
     return this.context.entries;
   }
 
-  private drawNotice() {
-    const { player, list } = this.context;
+  /** What the player should know before the servers. */
+  drawNotice() {
+    const { player, list, newer } = this.context;
     const isAtRisk = player.state === "ready" && !player.settings.phrase_saved;
     const reminder = el(
       "div",
@@ -116,8 +117,28 @@ export class ListPage {
       el("button", { type: "button", onclick: () => void this.context.showPhrase() }, t("phrase.show")),
     );
     this.notice.replaceChildren(
+      ...(newer.update ? [this.newVersion(newer.update.version)] : []),
       ...(list?.problem ? [problemView(list.problem)] : []),
       ...(isAtRisk ? [reminder] : []),
+    );
+  }
+
+  private newVersion(version: string): HTMLElement {
+    return el(
+      "section",
+      { class: "new-version", "aria-label": t("launcher_update.title") },
+      icon("download"),
+      el(
+        "div",
+        {},
+        el("h2", {}, t("launcher_update.title")),
+        el("p", {}, t("launcher_update.text", { version })),
+      ),
+      el(
+        "button",
+        { type: "button", class: "large primary", onclick: () => this.context.showUpdate() },
+        t("launcher_update"),
+      ),
     );
   }
 
