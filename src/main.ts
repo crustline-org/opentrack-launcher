@@ -155,6 +155,7 @@ class Launcher implements Context {
     }
     newer.isLooking = false;
     this.drawVersion();
+    this.servers?.drawNotice();
     if (newer.update === null || !this.servers) return;
     this.drawTop(true);
     this.offerUpdate();
@@ -164,7 +165,7 @@ class Launcher implements Context {
     if (this.shown instanceof SettingsPage) this.shown.drawVersion();
   }
 
-  /** Once after each start. The button at the top stays. */
+  /** Once after each start. The button at the top and the page with the servers still say it. */
   private offerUpdate() {
     const { update } = this.newer;
     if (update === null || update.version === this.askedAbout || document.querySelector(".overlay")) return;

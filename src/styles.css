@@ -1330,6 +1330,31 @@ main {
   gap: 16px;
 }
 
+.new-version {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  background: var(--highlight);
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+}
+
+.new-version > .icon {
+  width: 30px;
+  height: 30px;
+  color: var(--accent);
+}
+
+.new-version > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.new-version > button {
+  flex: none;
+}
+
 .problem {
   display: grid;
   gap: 8px;
