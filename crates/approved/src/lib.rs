@@ -19,6 +19,8 @@
 //! A server may have `cards`, one for each game: the pictures that the owner has
 //! approved, and texts in place of those of the server. See [`Card`] and [`List::word`].
 
+pub mod outside;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;

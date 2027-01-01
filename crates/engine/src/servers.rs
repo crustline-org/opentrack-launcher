@@ -11,7 +11,7 @@ use crustline_core::announcement::{About, Announcement, Endpoint, Purpose, Trans
 use crustline_core::compat::{Descriptor, Setup, Verdict, compare};
 use crustline_core::picture::PictureHash;
 use crustline_core::record::SubjectId;
-use opentrack_approved::{self as approved, Word};
+use opentrack_approved::{self as approved, Word, outside};
 use serde::Serialize;
 
 use crate::brand::Brand;
@@ -65,6 +65,9 @@ pub struct Server {
     /// The player has joined before, so the server can be reached without a
     /// Hub.
     pub is_saved: bool,
+    /// It runs no node, so the player enters without a sign-in. Its name and its players
+    /// come from the official list of its multiplayer.
+    pub is_outside: bool,
     /// Codes such as `en`.
     pub languages: Vec<String>,
     /// How it is played, such as `Roleplay`.
@@ -225,11 +228,79 @@ pub fn list(
     });
     let mut servers: Vec<_> = servers.into_iter().map(|(_, server)| server).collect();
     for server in &mut servers {
-        server.is_favourite = history.favourites.contains(&server.id);
-        server.played = history.played.get(&server.id).copied();
-        server.ban = history.bans.get(&server.id).cloned();
+        server.recall(history);
     }
     servers
+}
+
+/// The servers without a node, which come after all others. Only the owner's signed list
+/// lets them in.
+pub fn outside(
+    brand: &Brand,
+    choice: &Choice,
+    history: &History,
+    found: &Found,
+    servers: &[outside::Server],
+) -> Vec<Server> {
+    let Choice::Approved(list) = choice else {
+        return Vec::new();
+    };
+    let games = brand.game.ids();
+    let nodes: Vec<_> = found
+        .catalog
+        .servers
+        .iter()
+        .flat_map(|server| {
+            let said = &server.announcement;
+            let there = said.endpoints.iter();
+            let there = there.filter(|endpoint| endpoint.purpose == Purpose::Game);
+            there.map(|there| {
+                let address = outside::address(&there.host, there.port);
+                (&server.id.0, said.game.as_str(), address)
+            })
+        })
+        .collect();
+    let servers = servers
+        .iter()
+        .filter(|server| games.contains(&server.game.as_str()))
+        .filter(|server| server.is_shown(list, nodes.iter().cloned()));
+    let servers = servers.map(|server| {
+        let mut shown = Server {
+            id: hex::encode(server.id()),
+            name: clean(&server.name),
+            players: Some(server.players),
+            max_players: Some(server.max_players),
+            queue: Some(0),
+            game: server.game.clone(),
+            project: None,
+            hubs: 0,
+            is_saved: false,
+            is_outside: true,
+            languages: Vec::new(),
+            mode: None,
+            summary: None,
+            picture: None,
+            is_favourite: false,
+            played: None,
+            ban: None,
+            fit: Fit::Unknown,
+            reasons: Vec::new(),
+        };
+        shown.recall(history);
+        shown
+    });
+    let mut servers: Vec<_> = servers.collect();
+    servers.sort_by_key(|server| std::cmp::Reverse(server.players));
+    servers
+}
+
+impl Server {
+    /// Adds what this launcher remembers.
+    fn recall(&mut self, history: &History) {
+        self.is_favourite = history.favourites.contains(&self.id);
+        self.played = history.played.get(&self.id).copied();
+        self.ban = history.bans.get(&self.id).cloned();
+    }
 }
 
 /// The projects of these servers.
@@ -282,6 +353,7 @@ fn saved_server(id: SubjectId, announcement: &Announcement, setup: &Setup) -> Se
         project: None,
         hubs: 0,
         is_saved: true,
+        is_outside: false,
         languages: about.languages.clone(),
         mode: about.mode.as_deref().map(clean),
         summary: about.summary.as_deref().map(clean),
@@ -353,6 +425,7 @@ mod tests {
             project: Some("01".repeat(32)),
             hubs: 0,
             is_saved: false,
+            is_outside: false,
             languages: Vec::new(),
             mode: None,
             summary: None,

@@ -29,6 +29,8 @@ export interface Entry {
   /** `null` if no Hub lists any of the servers. */
   players: number | null;
   places: number;
+  /** A server without a node, which comes after all others. */
+  isOutside: boolean;
   isFavourite: boolean;
   /** When the player was there last. */
   played: number | null;
@@ -52,6 +54,7 @@ function entry(servers: Server[], project: Project | null): Entry {
     game: first.game,
     servers,
     players: listed.length > 0 ? sum(listed.map((server) => server.players!)) : null,
+    isOutside: first.is_outside,
     places: sum(listed.map((server) => server.max_players ?? 0)),
     isFavourite: is_favourite || servers.some((server) => server.is_favourite),
     played: visits.length > 0 ? Math.max(...visits) : null,
@@ -78,7 +81,9 @@ export function group(servers: Server[], projects: Project[], keepOrder = false)
     if (project) servers.sort((a, b) => players(b) - players(a) || a.name.localeCompare(b.name));
     return entry(servers, project);
   });
-  return keepOrder ? entries : entries.sort((a, b) => players(b) - players(a));
+  const last = (entry: Entry) => Number(entry.isOutside);
+  // A stable sort keeps the order of the owner.
+  return entries.sort((a, b) => last(a) - last(b) || (keepOrder ? 0 : players(b) - players(a)));
 }
 
 const BELONGS: Record<View, (entry: Entry) => boolean> = {

@@ -24,10 +24,10 @@ use crustline_core::compat::{Descriptor, Setup};
 use crustline_core::phrase::Entropy;
 use crustline_core::picture::{Picture, PictureHash, Size};
 use crustline_core::record::{Network, SubjectId};
-use crustline_net::hub::HubConnector;
+use crustline_net::hub::{HubAddress, HubConnector};
 use crustline_net::outgoing::resolve;
 use crustline_net::system_clock;
-use opentrack_approved::{Approval, Ask};
+use opentrack_approved::{Approval, Ask, outside};
 use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::process::Command;
@@ -114,6 +114,9 @@ pub struct Parts {
     charts: Mutex<Option<Kept>>,
     /// Which servers the owner has approved, if the brand asks for that.
     approval: Option<Mutex<Approval>>,
+    /// The Hubs that are asked for servers without a node. None if the brand does not
+    /// want these.
+    outside: Vec<Ask>,
     /// Held while a game is started or runs.
     game: Mutex<()>,
     /// The player no longer wants the download that runs.
@@ -127,6 +130,7 @@ struct Round {
     found: Arc<Found>,
     /// `None` if the list of approved servers cannot be read.
     choice: Option<Arc<Choice>>,
+    outside: Arc<Vec<outside::Server>>,
     problem: Option<Problem>,
 }
 
@@ -224,11 +228,20 @@ impl Engine {
                     kept: data.join(APPROVED),
                 };
                 let hubs = brand.hubs.iter();
-                let hubs = hubs.map(|hub| ask_hub(HubConnector::new(hub.clone(), network)));
+                let hubs = hubs.map(|hub| ask_hub(hub, network, "approved"));
                 let approval = Approval::new(source)?.with_others(hubs.collect());
                 Some(Mutex::new(approval))
             }
             _ => None,
+        };
+        let outside = match (&brand.outside, brand.network) {
+            (Some(_), Some(network)) => {
+                // Nothing else vouches for what they say.
+                let hubs = brand.hubs.iter();
+                let hubs = hubs.filter(|hub| hub.id().is_some() || !hub.is_encrypted());
+                hubs.map(|hub| ask_hub(hub, network, "outside")).collect()
+            }
+            _ => Vec::new(),
         };
         Ok(Self(Arc::new(Parts {
             brand,
@@ -245,6 +258,7 @@ impl Engine {
             known: Mutex::default(),
             charts: Mutex::default(),
             approval,
+            outside,
             game: Mutex::default(),
             is_stopped: AtomicBool::new(false),
         })))
@@ -757,9 +771,22 @@ impl Engine {
             Arc::new(Choice::Only(Vec::new()))
         });
         let found = &round.found;
-        let servers = servers::list(&self.brand, &choice, &self.setup, profile, &history, found);
+        let mut servers =
+            servers::list(&self.brand, &choice, &self.setup, profile, &history, found);
+        let outside = servers::outside(&self.brand, &choice, &history, found, &round.outside);
         let projects = servers::projects(&found.catalog, &choice, &history, &servers);
-        *self.known.lock().await = known(profile, found);
+        let mut known = known(profile, found);
+        known.extend(outside.iter().map(|server| {
+            // No node answers there, so the address is of no use here.
+            let about = Known {
+                address: None,
+                game: server.game.clone(),
+                compat: None,
+            };
+            (server.id.clone(), about)
+        }));
+        *self.known.lock().await = known;
+        servers.extend(outside);
         Ok(List {
             servers,
             projects,
@@ -789,7 +816,11 @@ impl Engine {
             _ => None,
         };
         let question = Question::Servers(game);
-        let (answer, choice) = tokio::join!(hubs.ask(&question), self.choice());
+        let (answer, choice, outside) = tokio::join!(
+            hubs.ask(&question),
+            self.choice(),
+            outside::ask(&self.outside)
+        );
         let (found, problem) = match answer {
             Ok(found) => {
                 self.keep(hubs, found.asked).await;
@@ -808,6 +839,7 @@ impl Engine {
             ended: Instant::now(),
             found: Arc::new(found),
             choice: choice.map(Arc::new),
+            outside: Arc::new(outside),
             problem,
         };
         *last = Some(round.clone());
@@ -1139,11 +1171,11 @@ impl Engine {
 }
 
 /// For the list of approved servers, which a Hub may carry.
-fn ask_hub(hub: HubConnector) -> Ask {
-    let hub = Arc::new(hub);
+fn ask_hub(hub: &HubAddress, network: Network, file: &'static str) -> Ask {
+    let hub = Arc::new(HubConnector::new(hub.clone(), network));
     Arc::new(move || {
         let hub = hub.clone();
-        Box::pin(async move { hub.get("approved", &[]).await.ok()? })
+        Box::pin(async move { hub.get(file, &[]).await.ok()? })
     })
 }
 
