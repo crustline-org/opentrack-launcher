@@ -71,10 +71,10 @@ On Windows, the launcher looks for a newer version of itself at the start and ev
 
 An update replaces the files that its installer contains, a starter in `extra` too, and leaves all others.
 
-**The starter of OpenTrack** is closed, so its files are not in this repository. They wait in a draft release, and `module.sha256` names exactly the ones that belong to the next version. The workflow takes no others. To change them:
+**The starter of OpenTrack** is closed, so its files are not in this repository. They wait in a release of their own, and `module.sha256` names exactly the ones that belong to the next version. The workflow takes no others. To change them:
 
 1. Put the sums of the new files into `module.sha256`.
-2. Make a draft release with the files. Its name is `module-` with the first 12 characters of `sha256sum < module.sha256`. Never publish it.
+2. Make a release with the files. Its name is `module-` with the first 12 characters of `sha256sum < module.sha256`. Keep it as a draft, or mark it as a pre-release, because launchers look for updates at the latest release.
 
 > [!NOTE]
 > A player who opens a new installer by hand is asked whether to remove the old version first. That also removes a starter that came with the old installer.
