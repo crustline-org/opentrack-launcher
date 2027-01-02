@@ -34,6 +34,9 @@ const NOW = Date.now();
 const id = (index: number, end: string) =>
   `${index.toString(16).padStart(4, "0")}${(index * 7919).toString(16).padStart(4, "0")}`.padEnd(64, end);
 
+/** Ends the number of a square picture. */
+const LOGO = "b";
+
 /** A project, or a server on its own if it has one place for each of its players. */
 interface Invented {
   name: string;
@@ -141,7 +144,8 @@ const OUTSIDE: Server[] = (
   languages: [],
   mode: null,
   summary: null,
-  picture: null,
+  // Only one of the lists has them.
+  picture: game === "app.fastermp" ? id(index, LOGO) : null,
   is_favourite: false,
   played: null,
   ban: null,
@@ -253,7 +257,11 @@ export function demo(options: URLSearchParams): Engine {
       if (found) found.is_favourite = isFavourite;
     },
     picture: async (hash) => {
-      const drawn = art(hash, 320, 120);
+      const width = hash.endsWith(LOGO) ? 128 : 320;
+      const height = hash.endsWith(LOGO) ? 128 : 120;
+      const drawn = art(hash, width, height);
+      drawn.setAttribute("width", `${width}`);
+      drawn.setAttribute("height", `${height}`);
       drawn.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       return after(`data:image/svg+xml,${encodeURIComponent(drawn.outerHTML)}`);
     },

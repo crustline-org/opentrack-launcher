@@ -307,6 +307,10 @@ button:disabled {
   display: block;
 }
 
+.picture img.logo {
+  object-fit: contain;
+}
+
 /* The row at the top, which moves the window */
 
 .title-bar {
