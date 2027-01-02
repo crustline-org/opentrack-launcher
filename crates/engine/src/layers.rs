@@ -1,6 +1,7 @@
 //! Compatibility layers: programs that run a game on a system it was not made
-//! for. The player brings the layer and the game. The launcher finds layers
-//! that the brand describes, takes any other by its path, and downloads none.
+//! for. The player brings the game. The launcher finds layers that the brand
+//! describes, takes any other by its path, and downloads those for which the
+//! brand names a source if the player wants that.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::choices::{Choices, Chosen};
+use crate::downloads::Source;
 use crate::game::join;
 
 pub type Environment = BTreeMap<String, String>;
@@ -49,6 +51,14 @@ pub struct Preset {
     /// the module of the server owner itself. Otherwise the launcher does.
     #[serde(default)]
     pub modules_variable: Option<String>,
+    /// Where the launcher can get it if the player agrees. Without it, the
+    /// player installs the layer.
+    #[serde(default)]
+    pub download: Option<Source>,
+    /// What the layer writes into `{home}`, such as saved games. A newer version that
+    /// the launcher downloads gets a copy of it.
+    #[serde(default)]
+    pub keep: Vec<PathBuf>,
 }
 
 /// A layer on this computer.
@@ -360,6 +370,8 @@ mod tests {
                 .into(),
             choices: None,
             modules_variable: None,
+            download: None,
+            keep: Vec::new(),
         }
     }
 

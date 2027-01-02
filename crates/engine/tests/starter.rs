@@ -399,6 +399,128 @@ async fn an_archive_goes_into_the_game_with_its_folder() {
     );
 }
 
+const OLD: &str = "data/com.example.launcher/layers/New/1.2.3";
+
+#[tokio::test]
+async fn a_layer_that_the_player_wants_is_downloaded() {
+    let site = Site::new();
+    let archive = site.archive(&[
+        ("New-1.2.3/bin/new.sh", "MZ"),
+        ("New-1.2.3/bin/new.json", "{}"),
+    ]);
+    let computer = Computer::new();
+    fs::remove_dir_all(computer.path("layer-1")).unwrap();
+    let mut brand = brand();
+    let new = json!({
+        "name": "New", "program": "New/bin/new.sh", "unpacked": true, "with": "bin/new.json",
+        "arguments": ["run", "{game}"], "environment": { "LAYER_HOME": "{home}" },
+        "download": {
+            "kind": "archive", "from": format!("{}/some.zip", site.address), "version": "1.2.3",
+            "size": archive.len(), "sha256": hex::encode(Sha256::digest(&archive)),
+        },
+    });
+    let layers = brand["game"]["start"]["layers"].as_array_mut().unwrap();
+    layers.push(new);
+    computer.write("brand/brand.json", &brand.to_string());
+    let engine = computer.engine().await;
+    let shown = engine.look().layers.iter();
+    let shown: Vec<_> = shown
+        .map(|layer| (layer.name.as_str(), layer.has_download, &layer.clients))
+        .collect();
+    assert_eq!(shown, [("Layer", false, &None), ("New", true, &None)]);
+    let script = r#"printf '%s\n' "$@" "$LAYER_HOME" > "$0.seen"; echo running"#;
+    let (_, played) = computer.play(None, script).await;
+    assert_eq!(played.unwrap_err().code, Code::LayerMissing);
+
+    // Only what the brand offers, and only the file that it names.
+    let other = engine.layer_offer("Layer").await.unwrap_err();
+    assert_eq!(other.code, Code::LayerMissing);
+    let offer = engine.layer_offer("New").await.unwrap();
+    assert_eq!(
+        (offer.name.as_str(), offer.version.as_str()),
+        ("New", "1.2.3")
+    );
+    assert_eq!(offer.size, Some(archive.len() as u64));
+    site.put("some.zip", &"x".repeat(archive.len()));
+    let failed = engine.download_layer("New", |_| {}).await.unwrap_err();
+    assert_eq!(failed.code, Code::DownloadFailed);
+    assert!(engine.installed(false).await.unwrap().layers.is_empty());
+
+    site.archive(&[
+        ("New-1.2.3/bin/new.sh", "MZ"),
+        ("New-1.2.3/bin/new.json", "{}"),
+    ]);
+    let program = engine.download_layer("New", |_| {}).await.unwrap();
+    let home = computer.path("data/com.example.launcher/layers/New/1.2.3");
+    assert_eq!(program, Path::new(&home).join("bin/new.sh"));
+    let layers = engine.installed(false).await.unwrap().layers;
+    assert!(layers.len() == 1 && layers[0].is_ready && layers[0].is_chosen);
+    let (_, played) = computer.play(None, script).await;
+    played.unwrap();
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    assert!(seen.contains(&format!("{}\nrun\n", program.display())));
+    assert!(seen.ends_with(&format!("{home}\n")));
+
+    // A newer launcher knows a newer version.
+    assert!(
+        engine
+            .installed(false)
+            .await
+            .unwrap()
+            .layer_updates
+            .is_empty()
+    );
+    let mut settings = engine.player().await.unwrap().settings;
+    settings.layer = Some(program.clone());
+    engine.change_settings(&settings).await.unwrap();
+    computer.write(&format!("{OLD}/data/saves/one.sav"), "1");
+    computer.write(&format!("{OLD}/new.toml"), "old");
+    computer.write(&format!("{OLD}/cache.bin"), "");
+    let archive = site.archive(&[
+        ("New-1.10.0/bin/new.sh", "MZ"),
+        ("New-1.10.0/bin/new.json", "{}"),
+    ]);
+    let layer = &mut brand["game"]["start"]["layers"][1];
+    layer["keep"] = json!(["data", "new.toml", "none"]);
+    layer["download"]["version"] = json!("1.10.0");
+    layer["download"]["size"] = json!(archive.len());
+    layer["download"]["sha256"] = json!(hex::encode(Sha256::digest(&archive)));
+    computer.write("brand/brand.json", &brand.to_string());
+    let engine = computer.reopen();
+    let found = engine.installed(false).await.unwrap();
+    let [update] = &found.layer_updates[..] else {
+        panic!("{:?}", found.layer_updates);
+    };
+    assert_eq!((&*update.name, &*update.version), ("New", "1.10.0"));
+
+    // After a failure, the old one is played on.
+    site.put("some.zip", &"x".repeat(archive.len()));
+    engine.download_layer("New", |_| {}).await.unwrap_err();
+    let chosen = async || engine.player().await.unwrap().settings.layer.unwrap();
+    assert_eq!(chosen().await, program);
+    computer.write(&format!("{OLD}/data/saves/one.sav"), "2");
+    site.archive(&[
+        ("New-1.10.0/bin/new.sh", "MZ"),
+        ("New-1.10.0/bin/new.json", "{}"),
+    ]);
+    let newer = engine.download_layer("New", |_| {}).await.unwrap();
+    assert_eq!(chosen().await, newer);
+    let home = newer.ancestors().nth(2).unwrap();
+    let read = |path: &str| fs::read_to_string(home.join(path)).unwrap();
+    assert_eq!(
+        (&*read("data/saves/one.sav"), &*read("new.toml")),
+        ("2", "old")
+    );
+    assert!(!home.join("cache.bin").exists() && program.is_file());
+    let found = engine.installed(false).await.unwrap();
+    assert!(found.layer_updates.is_empty() && found.layers[0].program == newer);
+
+    // What was played since then stays.
+    fs::write(home.join("new.toml"), "new").unwrap();
+    engine.download_layer("New", |_| {}).await.unwrap();
+    assert_eq!(fs::read_to_string(home.join("new.toml")).unwrap(), "new");
+}
+
 /// What the starter heard about the other module.
 fn also(seen: &str) -> Value {
     let mut lines = seen.lines().skip_while(|line| *line != "--also");

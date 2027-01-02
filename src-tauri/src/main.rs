@@ -237,6 +237,27 @@ async fn download(
     engine.download(server, client, report).await
 }
 
+/// What a download of this compatibility layer would bring.
+#[tauri::command]
+async fn layer_offer(launcher: State<'_, Launcher>, name: String) -> Result<Offer> {
+    launcher.engine()?.layer_offer(&name).await
+}
+
+/// The page calls it only after the player has agreed. It names a layer, and
+/// the address comes from the brand.
+#[tauri::command]
+async fn download_layer(
+    launcher: State<'_, Launcher>,
+    name: String,
+    on_progress: Channel<Progress>,
+) -> Result<PathBuf> {
+    let report = move |progress| {
+        // The window may have been closed.
+        let _ = on_progress.send(progress);
+    };
+    launcher.engine()?.download_layer(&name, report).await
+}
+
 #[tauri::command]
 fn stop_download(launcher: State<'_, Launcher>) -> Result<()> {
     launcher.engine()?.stop_download();
@@ -328,6 +349,8 @@ fn main() {
             offer,
             update,
             download,
+            layer_offer,
+            download_layer,
             stop_download,
             update::version,
             update::new_launcher,

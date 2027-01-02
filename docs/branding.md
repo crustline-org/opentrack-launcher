@@ -151,7 +151,11 @@ For each layer:
 | `choices` | What the player has chosen in the layer's own launcher, so that the game looks the same from here. `file` is a JSON file in `%APPDATA%`. Each of the `values` has a `field`, such as `launch.resolution`, an `argument` or a `variable` for the layer, and what is `usual` without a choice. `{screen}` is the size of the screen, at most 1920x1200. Put `{choices}` where the arguments belong |
 | `modules_variable` | The variable with the folder of modules, if the layer loads them itself. Otherwise the launcher loads your library before the layer runs, which works only on Windows |
 
-`{game}` is the path of the game, and `{home}` the folder of the layer. The launcher downloads neither games nor layers, and a module only if its `download` says from where.
+`{game}` is the path of the game, and `{home}` the folder of the layer. The launcher downloads no games, and a layer or a module only if its `download` says from where.
+
+`download` of a layer is an [archive](#a-download), for a layer that is `unpacked`. `program` and `with` then name files in it, without the folder around everything. The launcher shows all layers with a download in a list, and the player chooses. It does so once at the start if there is no layer, and later on the page with the modules and in the settings. Each version lies in a folder of its own beside the player's settings, and a layer that the player has installed is never changed.
+
+A newer version of a layer comes to the players with a release of your launcher that names it, so they only get versions that you have tried. The launcher then offers it to those who have downloaded an older one, once at the start and later in the same places. List in `keep` what the layer writes into its own folder, such as `["data", "settings.toml"]`: the new version gets a copy, and the old one stays as it is.
 
 ### A starter
 
