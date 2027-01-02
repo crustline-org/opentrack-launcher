@@ -282,7 +282,11 @@ export function demo(options: URLSearchParams): Engine {
     },
     history: () => {
       if (state === "offline") return after(null);
-      return after({ day: series(47_000, 144, 600_000), week: series(47_000, 168, 3_600_000) });
+      return after({
+        day: series(47_000, 144, 600_000),
+        week: series(47_000, 168, 3_600_000),
+        connected: { day: series(9000, 144, 600_000), week: series(9000, 168, 3_600_000) },
+      });
     },
     serverHistory: (ids) => {
       const players = SERVERS.filter(({ id }) => ids.includes(id)).reduce((sum, server) => sum + (server.players ?? 0), 0);

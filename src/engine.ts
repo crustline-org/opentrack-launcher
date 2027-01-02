@@ -126,9 +126,12 @@ export interface Series {
   players: (number | null)[];
 }
 
+/** All servers together. */
 export interface Totals {
   day: Series;
   week: Series;
+  /** Only the servers with a node, or `null` if nobody measured that. */
+  connected: { day: Series; week: Series } | null;
 }
 
 export interface Problem {

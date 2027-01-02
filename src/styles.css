@@ -885,6 +885,27 @@ main {
   vector-effect: non-scaling-stroke;
 }
 
+/* The servers with a node, in front of all servers. */
+.chart .area.part {
+  fill: var(--text);
+  fill-opacity: 0.1;
+}
+
+.chart .line.part {
+  stroke: var(--text);
+}
+
+/* Names the color of its line. */
+.facts .part::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--text);
+}
+
 .guide {
   position: absolute;
   top: 0;

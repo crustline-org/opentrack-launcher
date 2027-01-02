@@ -1,4 +1,4 @@
-//! How many players there were. A collector measures it and publishes one file
+//! How many players there were. Somebody measures it and publishes one file
 //! for each game, because Hubs keep no history.
 //!
 //! The files are not signed, so only charts come from them. Which servers there
@@ -33,11 +33,20 @@ pub struct Series {
     pub players: Vec<Option<u64>>,
 }
 
+/// Some servers of the launcher together.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Span {
+    pub day: Series,
+    pub week: Series,
+}
+
 /// All servers of the launcher together.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Totals {
-    pub day: Series,
-    pub week: Series,
+    #[serde(flatten)]
+    pub all: Span,
+    /// Only the servers with a node, if that was measured.
+    pub connected: Option<Span>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,8 +54,9 @@ struct File {
     version: u32,
     game: String,
     updated_at: u64,
-    day: Series,
-    week: Series,
+    #[serde(flatten)]
+    all: Span,
+    connected: Option<Span>,
     /// At the same times as the points of `day`.
     servers: HashMap<String, Vec<Option<u64>>>,
 }
@@ -86,7 +96,9 @@ impl File {
         ensure!(file.game == game, "the file is about {}", file.game);
         let age = now.saturating_sub(file.updated_at);
         ensure!(age <= MAX_AGE_MS, "the file is too old");
-        for series in [&file.day, &file.week] {
+        let spans = [Some(&file.all), file.connected.as_ref()];
+        let spans = spans.into_iter().flatten();
+        for series in spans.flat_map(|span| [&span.day, &span.week]) {
             ensure!(
                 series.players.len() <= MAX_POINTS && series.step > 0,
                 "the chart makes no sense"
@@ -96,21 +108,32 @@ impl File {
     }
 }
 
+/// Adds up the same series of several games.
+fn sum<'a>(series: impl Iterator<Item = &'a Series> + Clone) -> Option<Series> {
+    // The newest one has the points of now.
+    let newest = series.clone().max_by_key(|series| series.from)?;
+    let mut sum = newest.empty_like();
+    for other in series.filter(|other| other.step == newest.step) {
+        sum.add(other.from, &other.players);
+    }
+    Some(sum)
+}
+
+impl Span {
+    fn sum<'a>(spans: impl Iterator<Item = &'a Self> + Clone) -> Option<Self> {
+        Some(Self {
+            day: sum(spans.clone().map(|span| &span.day))?,
+            week: sum(spans.map(|span| &span.week))?,
+        })
+    }
+}
+
 impl Charts {
     pub fn totals(&self) -> Totals {
-        let sum = |series: fn(&File) -> &Series| {
-            // The newest one has the points of now.
-            let newest = self.0.iter().map(series).max_by_key(|series| series.from);
-            let mut sum = newest.expect("there is a file").empty_like();
-            let fitting = self.0.iter().map(series);
-            for other in fitting.filter(|other| other.step == newest.expect("as above").step) {
-                sum.add(other.from, &other.players);
-            }
-            sum
-        };
+        let files = self.0.iter();
         Totals {
-            day: sum(|file| &file.day),
-            week: sum(|file| &file.week),
+            all: Span::sum(files.clone().map(|file| &file.all)).expect("there is a file"),
+            connected: Span::sum(files.filter_map(|file| file.connected.as_ref())),
         }
     }
 
@@ -118,9 +141,10 @@ impl Charts {
     pub fn servers(&self, ids: &[String]) -> Option<Series> {
         let is_known = |file: &&File| ids.iter().any(|id| file.servers.contains_key(id));
         let file = self.0.iter().find(is_known)?;
-        let mut sum = file.day.empty_like();
+        let day = &file.all.day;
+        let mut sum = day.empty_like();
         for players in ids.iter().filter_map(|id| file.servers.get(id)) {
-            sum.add(file.day.from, players);
+            sum.add(day.from, players);
         }
         Some(sum)
     }
@@ -198,13 +222,38 @@ mod tests {
         let two = file("two", 1011, "[1,2,3]", r#"{"c":[1,2,3]}"#);
         let charts = Charts(vec![one.unwrap(), two.unwrap()]);
         let totals = charts.totals();
-        assert_eq!(totals.day.from, 1011);
-        assert_eq!(totals.day.players, [Some(6), Some(11), Some(3)]);
-        assert_eq!(totals.week.players, [None, Some(14)]);
+        assert_eq!(totals.all.day.from, 1011);
+        assert_eq!(totals.all.day.players, [Some(6), Some(11), Some(3)]);
+        assert_eq!(totals.all.week.players, [None, Some(14)]);
+        assert_eq!(totals.connected, None);
         let ids = ["b", "a", "x"].map(String::from);
         let servers = charts.servers(&ids).unwrap();
         assert_eq!(servers.players, [None, Some(5), Some(9)]);
         assert_eq!(charts.servers(&["x".into()]), None);
+    }
+
+    #[test]
+    fn servers_with_a_node_are_added_up_alone() {
+        let text = format!(
+            r#"{{"version":1,"game":"one","updated_at":{NOW},"servers":{{}},
+            "day":{{"from":0,"step":10,"players":[9]}},"week":{{"from":0,"step":40,"players":[8]}},
+            "connected":{{"day":{{"from":0,"step":10,"players":[2]}},
+            "week":{{"from":0,"step":40,"players":[1]}}}}}}"#
+        );
+        let one = File::read(text.as_bytes(), "one", NOW).unwrap();
+        // This one does not say which servers have a node.
+        let two = file("two", 0, "[5]", "{}").unwrap();
+        let totals = Charts(vec![one, two]).totals();
+        assert_eq!(totals.all.day.players, [Some(14)]);
+        let connected = totals.connected.as_ref().unwrap();
+        assert_eq!(connected.day.players, [Some(2)]);
+        // The interface finds the numbers of all servers at the top.
+        let sent = serde_json::to_value(&totals).unwrap();
+        assert_eq!(sent["day"]["players"][0], 14);
+        assert_eq!(sent["connected"]["week"]["players"][0], 1);
+
+        let odd = text.replace(r#""step":10,"players":[2]"#, r#""step":0,"players":[2]"#);
+        assert!(File::read(odd.as_bytes(), "one", NOW).is_err());
     }
 
     #[test]
@@ -225,6 +274,6 @@ mod tests {
         let a = file("one", huge, &format!("[{huge},{huge}]"), "{}").unwrap();
         let b = file("two", 0, &format!("[{huge},1]"), "{}").unwrap();
         let totals = Charts(vec![a, b]).totals();
-        assert_eq!(totals.day.players, [Some(huge), Some(huge)]);
+        assert_eq!(totals.all.day.players, [Some(huge), Some(huge)]);
     }
 }
