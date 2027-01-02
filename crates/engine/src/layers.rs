@@ -172,11 +172,6 @@ impl Layer {
         choices.map(Choices::of_this_computer).unwrap_or_default()
     }
 
-    /// Whether it loads modules itself.
-    pub fn takes_modules(&self) -> bool {
-        self.modules().is_some()
-    }
-
     pub fn modules_variable(&self) -> Option<&str> {
         self.preset.as_ref()?.modules_variable.as_deref()
     }
@@ -299,10 +294,14 @@ pub fn chosen<'a>(
     if let Some(program) = choice {
         return layers.iter().find(|layer| layer.program == program);
     }
-    let mut ready = layers.iter().filter(|layer| is_program(&layer.program));
-    let first = ready.clone().next();
-    let fitting = ready.find(|layer| with_modules && layer.takes_modules());
-    fitting.or(first)
+    let ready = layers.iter().filter(|layer| is_program(&layer.program));
+    // A variable changes nothing in the folder of the layer, so it comes first.
+    ready.min_by_key(|layer| match layer.modules() {
+        _ if !with_modules => 0,
+        Some(Modules::Variable(_)) => 0,
+        Some(Modules::Link(_)) => 1,
+        None => 2,
+    })
 }
 
 /// Looks at the file without running it.
@@ -452,6 +451,21 @@ mod tests {
                 .show(true)
                 .is_ready
         );
+        // One that loads modules, and best by a variable, wherever they were found.
+        let mut layers = layers;
+        let link = ModulesLink {
+            folder: "mods".into(),
+            environment: Environment::new(),
+        };
+        layers[1].preset.as_mut().unwrap().modules_link = Some(link);
+        let linked = layers[1].program.clone();
+        assert_eq!(chosen(&layers, None, true).unwrap().program, linked);
+        assert_eq!(chosen(&layers, None, false).unwrap().program, one);
+        let mut last = layers[0].clone();
+        last.program = own.clone();
+        last.preset.as_mut().unwrap().modules_variable = Some("MODS".into());
+        layers[2] = last;
+        assert_eq!(chosen(&layers, None, true).unwrap().program, own);
         // A choice that has disappeared is not silently replaced.
         assert!(chosen(&layers, Some(Path::new("other.exe")), false).is_none());
     }
