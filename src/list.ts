@@ -78,6 +78,20 @@ export class ListPage {
     this.draw();
   }
 
+  /** Shows this server, whatever the player has looked for before. */
+  choose(server: string) {
+    const entry = this.entries.find(({ servers }) => servers.some(({ id }) => id === server));
+    if (!entry) return;
+    this.wishes = { ...NO_WISHES };
+    this.tools.querySelector("input")!.value = "";
+    this.page = Math.floor(this.found.indexOf(entry) / PAGE);
+    this.draw();
+    this.open(entry, entry.isProject);
+    this.server = server;
+    this.drawBands();
+    this.bands.querySelector(".entry.on")?.scrollIntoView({ block: "nearest" });
+  }
+
   get view(): View {
     return this.wishes.view;
   }

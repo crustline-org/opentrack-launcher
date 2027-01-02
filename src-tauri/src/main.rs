@@ -5,6 +5,7 @@
 mod update;
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 use opentrack_launcher_engine::brand::Look;
 use opentrack_launcher_engine::{
@@ -12,11 +13,14 @@ use opentrack_launcher_engine::{
     Stage, Totals,
 };
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 /// Names another folder than `brand` beside the launcher, for developers.
 const BRAND: &str = "CRUSTLINE_BRAND";
+
+/// Tells the page that there is a [`Wanted`] server.
+const WANTED: &str = "wanted";
 
 type Result<T> = std::result::Result<T, Problem>;
 
@@ -41,6 +45,35 @@ impl Launcher {
     fn engine(&self) -> Result<&Engine> {
         self.0.as_ref().map_err(Clone::clone)
     }
+}
+
+/// The server of the last link that a site has opened, until the page asks for it.
+#[derive(Default)]
+struct Wanted(Mutex<Option<String>>);
+
+/// Looks for a link among the arguments with which the system has started the launcher.
+fn follow_link(app: &AppHandle, arguments: impl IntoIterator<Item = String>) {
+    let (Some(launcher), Some(wanted)) = (app.try_state::<Launcher>(), app.try_state::<Wanted>())
+    else {
+        return;
+    };
+    let Ok(engine) = launcher.engine() else {
+        return;
+    };
+    // The first one is the program.
+    let mut arguments = arguments.into_iter().skip(1);
+    if let Some(server) = arguments.find_map(|link| engine.linked_server(&link)) {
+        *wanted.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(server);
+        // A page that has not started yet asks by itself.
+        let _ = app.emit(WANTED, ());
+    }
+}
+
+/// The server that a site wants to show. It is told only once.
+#[tauri::command]
+fn wanted_server(wanted: State<'_, Wanted>) -> Option<String> {
+    let mut wanted = wanted.0.lock().unwrap_or_else(PoisonError::into_inner);
+    wanted.take()
 }
 
 #[tauri::command]
@@ -247,11 +280,12 @@ fn main() {
     let builder = tauri::Builder::default();
     // A second launcher would write the same files.
     #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.set_focus();
         }
+        follow_link(app, arguments);
     }));
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -263,6 +297,11 @@ fn main() {
             }
             app.manage(launcher);
             app.manage(update::Found::default());
+            app.manage(Wanted::default());
+            follow_link(
+                app.handle(),
+                std::env::args_os().filter_map(|it| it.into_string().ok()),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -295,7 +334,8 @@ fn main() {
             update::install_launcher,
             choose_directory,
             choose_program,
-            open_link
+            open_link,
+            wanted_server
         ])
         .run(tauri::generate_context!())
         .expect("the window cannot be opened");

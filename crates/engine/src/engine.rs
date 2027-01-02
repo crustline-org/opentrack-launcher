@@ -268,6 +268,11 @@ impl Engine {
         &self.look
     }
 
+    /// The server that a link of a site names, if the link is for this launcher.
+    pub fn linked_server(&self, link: &str) -> Option<String> {
+        self.brand.linked_server(link)
+    }
+
     pub async fn player(&self) -> Result<Player> {
         let _files = self.files.lock().await;
         let settings = self.settings()?;

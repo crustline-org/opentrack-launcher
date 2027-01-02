@@ -1,6 +1,7 @@
 // The engine behind the window, as `src-tauri/src/main.rs` offers it.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface Look {
   name: string;
@@ -224,6 +225,10 @@ export interface Engine {
   installLauncher(onProgress: (progress: Progress) => void): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   chooseProgram(): Promise<string | null>;
+  /** The server of a link that a site has opened, or `null`. Each one is told once. */
+  wantedServer(): Promise<string | null>;
+  /** Calls back when there is another one. */
+  onWanted(callback: () => void): void;
   /** A link of the brand, or the page for owners without an index. */
   openLink(index: number | null): Promise<void>;
 }
@@ -257,6 +262,8 @@ const real: Engine = {
   installLauncher: (onProgress) => invoke("install_launcher", { onProgress: new Channel(onProgress) }),
   chooseDirectory: () => invoke("choose_directory"),
   chooseProgram: () => invoke("choose_program"),
+  wantedServer: () => invoke("wanted_server"),
+  onWanted: (callback) => void listen("wanted", callback),
   openLink: (index) => invoke("open_link", { index }),
 };
 

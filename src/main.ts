@@ -1,7 +1,7 @@
 import "@fontsource-variable/manrope";
 import { group, type Entry, type View } from "./browse";
 import type { Context, Newer, Page } from "./context";
-import { type Goal, launcherDialog, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
+import { type Goal, goneDialog, launcherDialog, offerDialog, playDialog, problemView, showPhrase } from "./dialogs";
 import { el } from "./dom";
 import type { Engine, Look, Player, ServerList, Settings, Version } from "./engine";
 import { connect, toProblem, windowControls } from "./engine";
@@ -72,6 +72,8 @@ class Launcher implements Context {
   private servers!: ListPage;
   private shown!: ListPage | ModulesPage | SettingsPage;
   private isLoading = false;
+  /** A site wants to show this server. Kept until there is a list and a player. */
+  private wanted: string | null = null;
   readonly newer: Newer = { isLooking: false, hasFailed: false, at: null, update: null };
   /** The version that the player was asked about since the start. */
   private askedAbout = "";
@@ -105,6 +107,8 @@ class Launcher implements Context {
       this.body.replaceChildren(el("main", { class: "page" }, problemView({ code: "not_configured", detail: "" })));
       return;
     }
+    this.engine.onWanted(() => void this.takeWanted());
+    void this.takeWanted();
     void this.installation.start();
     void this.refresh();
     const refreshIfSeen = () => {
@@ -136,8 +140,31 @@ class Launcher implements Context {
       this.offerMissing();
     };
     this.build();
+    this.showWanted();
     this.offerUpdate();
     this.offerMissing();
+  }
+
+  private async takeWanted() {
+    this.wanted = (await this.engine.wantedServer()) ?? this.wanted;
+    this.showWanted();
+  }
+
+  /**
+   * The player still presses the button, because any site can open the launcher.
+   * The server can be newer than the list, unless that `isFresh`.
+   */
+  private showWanted(isFresh = false) {
+    const { wanted, list } = this;
+    if (wanted === null || !list || !this.servers) return;
+    const isThere = list.servers.some(({ id }) => id === wanted);
+    if (!isThere && !isFresh) return void this.refresh();
+    // Perhaps the next list has it.
+    if (!isThere && list.problem) return;
+    this.wanted = null;
+    this.showView("servers");
+    if (isThere) this.servers.choose(wanted);
+    else goneDialog();
   }
 
   async lookForUpdate() {
@@ -318,6 +345,7 @@ class Launcher implements Context {
     if (this.shown instanceof ModulesPage) this.shown.draw();
     // Something else may have been open before.
     if (!this.servers) return;
+    this.showWanted(true);
     this.offerUpdate();
     this.offerMissing();
   }

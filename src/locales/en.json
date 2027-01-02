@@ -25,6 +25,8 @@
   "outside.entry": "Ordinary entry",
   "outside.warning": "Not connected to OpenTrack yet. Only the server itself knows who you are and whom it bans.",
   "outside.mine": "This is my server",
+  "wanted.gone": "This server is not in the list",
+  "wanted.gone_text": "It may have just closed, or nobody plays there now. Choose another one.",
   "not_listed": "Not on the lists right now",
   "view.servers": "Servers",
   "view.favourites": "Favourites",

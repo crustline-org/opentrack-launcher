@@ -36,6 +36,10 @@ pub struct Brand {
     /// Names the folder with the player and the settings, so it must not
     /// change after the first release.
     pub id: String,
+    /// Of the links with which a site opens the launcher, such as `example` for
+    /// `example://server/<ServerID>`. The installer tells it to the system.
+    #[serde(default)]
+    pub scheme: Option<String>,
     /// By language, such as `en`.
     #[serde(default)]
     pub tagline: BTreeMap<String, String>,
@@ -382,6 +386,15 @@ impl Brand {
             let is_name = name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-');
             ensure!(is_name, "there is no color {name:?}");
         }
+        if let Some(scheme) = &self.scheme {
+            let is_sign = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+            ensure!(
+                (3..=32).contains(&scheme.len())
+                    && scheme.starts_with(|first: char| first.is_ascii_lowercase())
+                    && scheme.bytes().all(is_sign),
+                "\"scheme\" needs 3 to 32 small letters, digits or dashes, a letter first"
+            );
+        }
         for link in &self.links {
             ensure!(
                 link.url.scheme() == "https",
@@ -547,6 +560,20 @@ impl Brand {
     }
 }
 
+impl Brand {
+    /// The server that a link of a site names. Anybody can write such a link, so
+    /// nothing else in it counts.
+    pub fn linked_server(&self, link: &str) -> Option<String> {
+        let link: Url = link.parse().ok()?;
+        // The system may hand it over with a slash at the end.
+        let id = link.path().trim_matches('/');
+        let is_ours =
+            self.scheme.as_deref() == Some(link.scheme()) && link.host_str() == Some("server");
+        is_ours.then(|| parse_id(id)).flatten()?;
+        Some(id.to_ascii_lowercase())
+    }
+}
+
 /// Nobody on the way can read or change what comes from there.
 fn is_safe(url: &Url) -> bool {
     let is_local = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
@@ -681,6 +708,36 @@ mod tests {
         let network = brand.network.unwrap().0;
         let list = opentrack_approved::List::read(&file, &approved.keys, network).unwrap();
         assert!(!list.servers.is_empty());
+    }
+
+    #[test]
+    fn a_link_names_only_a_server() {
+        let brand = read(|brand| brand["scheme"] = json!("example")).unwrap();
+        let id = "0a".repeat(32);
+        let server = |link: String| brand.linked_server(&link);
+        for good in [
+            format!("example://server/{id}"),
+            format!("EXAMPLE://server/{}/", id.to_uppercase()),
+            format!("example://server/{id}?from=site#top"),
+        ] {
+            assert_eq!(server(good.clone()).as_ref(), Some(&id), "{good}");
+        }
+        for bad in [
+            format!("other://server/{id}"),
+            format!("example://play/{id}"),
+            format!("example://server/{id}/more"),
+            format!("example://server/{}", &id[2..]),
+            "example://server/".into(),
+            "--help".into(),
+            id.clone(),
+        ] {
+            assert_eq!(server(bad.clone()), None, "{bad}");
+        }
+        let none = read(|_| {}).unwrap();
+        assert_eq!(none.linked_server(&format!("example://server/{id}")), None);
+        for scheme in ["", "ab", "Example", "1example", "a b c", "https:"] {
+            assert!(read(|brand| brand["scheme"] = json!(scheme)).is_err());
+        }
     }
 
     #[test]

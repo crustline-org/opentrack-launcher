@@ -61,6 +61,14 @@ export function openDialog(title: string, canCancel: boolean, onCancel = () => {
   return { body, heading, close };
 }
 
+/** After a link of a site to a server that is not in the list. */
+export function goneDialog() {
+  const { body, close } = openDialog(t("wanted.gone"), true);
+  const done = el("button", { type: "button", class: "primary", onclick: () => close() }, t("close"));
+  body.replaceChildren(el("p", {}, t("wanted.gone_text")), el("div", { class: "actions" }, done));
+  done.focus();
+}
+
 /** Runs an action of a form once at a time and shows what went wrong. */
 export function submit(form: HTMLFormElement, action: () => Promise<void>) {
   const place = el("div", { class: "form-problem" });

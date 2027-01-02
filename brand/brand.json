@@ -2,6 +2,7 @@
   "$schema": "../docs/brand.schema.json",
   "name": "OpenTrack",
   "id": "online.opentrack.launcher",
+  "scheme": "opentrack",
   "tagline": {
     "en": "Find a server and play",
     "ru": "Найди сервер и играй"

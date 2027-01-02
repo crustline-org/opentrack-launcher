@@ -43,6 +43,11 @@
         }
       }
     },
+    "scheme": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z][a-z0-9-]{2,31}$",
+      "description": "Sites open the launcher at a server with SCHEME://server/SERVERID."
+    },
     "network": {
       "type": ["string", "null"],
       "pattern": "^[0-9a-fA-F]{16}$",
