@@ -5,6 +5,8 @@
 //! are shown apart from the others, and nobody signs in to them. The owner can refuse
 //! each of them in the signed list, by [`Server::id`].
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::net::{Ipv6Addr, SocketAddrV4};
 use std::time::Duration;
 
@@ -95,7 +97,9 @@ pub fn address(host: &str, port: u16) -> String {
     }
 }
 
-/// Leaves out what cannot be used.
+/// Leaves out what cannot be used. One address can be in the list several times, such as
+/// once for each mode of the server. The game goes only to the address, so the one with
+/// the most players stays.
 pub fn read(file: &[u8]) -> Result<Vec<Server>> {
     #[derive(Deserialize)]
     struct File {
@@ -105,7 +109,24 @@ pub fn read(file: &[u8]) -> Result<Vec<Server>> {
     let file: File = serde_json::from_slice(file).context("this is not a list of servers")?;
     let servers = file.servers.into_iter();
     let servers = servers.filter_map(|server| Server::deserialize(server).ok());
-    Ok(servers.filter(Server::is_sound).take(MAX_SERVERS).collect())
+    let mut places = HashMap::new();
+    let mut found: Vec<Server> = Vec::new();
+    for server in servers.filter(Server::is_sound) {
+        match places.entry(server.id()) {
+            Entry::Occupied(place) => {
+                let other = &mut found[*place.get()];
+                if server.players > other.players {
+                    *other = server;
+                }
+            }
+            Entry::Vacant(place) if found.len() < MAX_SERVERS => {
+                place.insert(found.len());
+                found.push(server);
+            }
+            Entry::Vacant(_) => {}
+        }
+    }
+    Ok(found)
 }
 
 /// The list of the first Hub that has one. Empty without any.
@@ -225,6 +246,25 @@ mod tests {
         let names: Vec<_> = read.iter().map(|server| server.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C"]);
         assert!(super::read(b"[]").is_err());
+    }
+
+    #[test]
+    fn of_one_address_the_fullest_stays() {
+        let servers = [
+            ("free roam", 1, 0),
+            ("other", 2, 1),
+            ("story mode", 1, 3),
+            ("x", 1, 2),
+        ];
+        let servers = servers.map(|(name, port, players)| {
+            format!(
+                r#"{{"game":"a","address":"8.8.8.8:{port}","name":"{name}","players":{players},"max_players":9}}"#
+            )
+        });
+        let file = format!(r#"{{"servers":[{}]}}"#, servers.join(","));
+        let read = read(file.as_bytes()).unwrap();
+        let names: Vec<_> = read.iter().map(|server| server.name.as_str()).collect();
+        assert_eq!(names, ["story mode", "other"]);
     }
 
     #[test]
