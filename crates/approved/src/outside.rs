@@ -11,7 +11,8 @@ use std::net::{Ipv6Addr, SocketAddrV4};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use sha2::{Digest as _, Sha256};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
@@ -29,6 +30,9 @@ const MAX_FILE: usize = 256 * 1024;
 const MAX_SERVERS: usize = 1000;
 const MAX_NAME: usize = 64;
 const MAX_PLACES: u64 = 10_000;
+const MAX_MODE: usize = 24;
+const MAX_LANGUAGES: usize = 8;
+const MAX_SUMMARY: usize = 120;
 /// For all Hubs together.
 const PATIENCE: Duration = Duration::from_secs(4);
 
@@ -48,6 +52,21 @@ pub struct Server {
     pub locked: bool,
     /// SHA-256 of its picture, which the Hubs have like all others.
     pub picture: Option<String>,
+    /// How it is played, such as `Roleplay`.
+    #[serde(default, deserialize_with = "known")]
+    pub mode: Option<String>,
+    /// Codes such as `en`.
+    #[serde(default, deserialize_with = "known")]
+    pub languages: Vec<String>,
+    /// One line of the owner of the server.
+    #[serde(default, deserialize_with = "known")]
+    pub summary: Option<String>,
+}
+
+/// What only describes a server is left out if it is not as expected. The server stays.
+fn known<'a, T: Default + DeserializeOwned, D: Deserializer<'a>>(from: D) -> Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Server {
@@ -68,6 +87,18 @@ impl Server {
             && self.name.chars().count() <= MAX_NAME
             && self.players <= self.max_players
             && self.max_players <= MAX_PLACES
+    }
+
+    /// Leaves out what is too long or no code.
+    fn tidy(mut self) -> Self {
+        let fits = |text: &String, most| !text.trim().is_empty() && text.chars().count() <= most;
+        self.mode = self.mode.filter(|mode| fits(mode, MAX_MODE));
+        self.summary = self.summary.filter(|text| fits(text, MAX_SUMMARY));
+        self.languages.retain(|code| {
+            matches!(code.len(), 2 | 3) && code.bytes().all(|b| b.is_ascii_lowercase())
+        });
+        self.languages.truncate(MAX_LANGUAGES);
+        self
     }
 
     /// Whether the owner lets it be shown. `known` are the game and the address of each
@@ -111,7 +142,7 @@ pub fn read(file: &[u8]) -> Result<Vec<Server>> {
     let servers = servers.filter_map(|server| Server::deserialize(server).ok());
     let mut places: HashMap<_, usize> = HashMap::new();
     let mut found: Vec<Server> = Vec::new();
-    for server in servers.filter(Server::is_sound) {
+    for server in servers.filter(Server::is_sound).map(Server::tidy) {
         match places.entry(server.id()) {
             Entry::Occupied(place) => {
                 let other = &mut found[*place.get()];
@@ -203,6 +234,9 @@ mod tests {
             max_players: 100,
             locked: false,
             picture: None,
+            mode: None,
+            languages: Vec::new(),
+            summary: None,
         }
     }
 
@@ -246,6 +280,24 @@ mod tests {
         let names: Vec<_> = read.iter().map(|server| server.name.as_str()).collect();
         assert_eq!(names, ["A", "B", "C"]);
         assert!(super::read(b"[]").is_err());
+    }
+
+    #[test]
+    fn a_wrong_description_does_not_cost_the_server() {
+        let read = |more: &str| {
+            let file = format!(
+                r#"{{"servers":[{{"game":"a","address":"8.8.8.8:1","name":"A","players":1,"max_players":2,{more}}}]}}"#
+            );
+            super::read(file.as_bytes()).unwrap().remove(0)
+        };
+        let good = read(r#""mode":"Roleplay","languages":["en","EN","x y"],"summary":"Jobs""#);
+        assert_eq!(good.mode.as_deref(), Some("Roleplay"));
+        assert_eq!(good.languages, ["en"]);
+        assert_eq!(good.summary.as_deref(), Some("Jobs"));
+        let long = "x".repeat(121);
+        let wrong = read(&format!(r#""mode":7,"languages":"en","summary":"{long}""#));
+        assert_eq!((wrong.mode, wrong.summary), (None, None));
+        assert!(wrong.languages.is_empty());
     }
 
     #[test]

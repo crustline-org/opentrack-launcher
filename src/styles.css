@@ -912,13 +912,44 @@ main {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 18px 0 14px;
+  /* The player can search and choose anywhere in the list. */
+  position: sticky;
+  z-index: 2;
+  top: -18px;
+  margin: 8px -32px 4px;
+  padding: 10px 32px;
+  background: var(--background);
+}
+
+.choices {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
+
+.choices select {
+  flex: 0 1 auto;
+  width: 148px;
+}
+
+.choices select.on {
+  border-color: var(--accent);
+}
+
+.chip.reset {
+  color: var(--accent);
+  border-color: transparent;
 }
 
 .tools input {
   flex: 1 1 170px;
   min-width: 0;
   max-width: 300px;
+}
+
+.filters {
+  width: 100%;
 }
 
 .filters,
@@ -1640,9 +1671,26 @@ form .warning {
   .bar {
     padding-inline: 20px;
   }
+
+  .tools {
+    margin-inline: -20px;
+    padding-inline: 20px;
+  }
 }
 
 @media (max-width: 1040px) {
+  .choices {
+    flex: 1 1 400px;
+  }
+
+  .choices select {
+    flex: 1 1 0;
+  }
+
+  .tools .sum {
+    display: none;
+  }
+
   .title-bar {
     gap: 8px;
   }

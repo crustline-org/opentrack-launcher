@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { best, browse, group, modes, NO_WISHES, room } from "./browse";
+import { best, browse, group, isWishing, languages, modes, NO_WISHES, room } from "./browse";
 import type { Project, Server } from "./engine";
 
 function server(id: string, rest: Partial<Server> = {}): Server {
@@ -34,6 +34,25 @@ test("servers with and without players", () => {
   expect(names("")).toEqual(["busy", "empty", "unknown"]);
   expect(names("some")).toEqual(["busy"]);
   expect(names("none")).toEqual(["empty", "unknown"]);
+});
+
+test("servers by language, without a password and by name", () => {
+  const outside = { is_outside: true };
+  const entries = group(
+    [
+      server("★ b", { languages: ["ru", "en"], players: 9 }),
+      server("a", { languages: ["en"], is_locked: true }),
+      server("0", { ...outside, languages: ["de"] }),
+    ],
+    [],
+  );
+  const names = (wishes: object) => browse(entries, { ...NO_WISHES, ...wishes }).map(({ id }) => id);
+  expect(names({ language: "en" })).toEqual(["★ b", "a"]);
+  expect(names({ isOpen: true })).toEqual(["★ b", "0"]);
+  expect(names({ order: "name" })).toEqual(["a", "★ b", "0"]);
+  expect(languages(entries)).toEqual([["en", 2], ["de", 1], ["ru", 1]]);
+  expect(isWishing({ ...NO_WISHES, view: "recent" })).toBe(false);
+  expect(isWishing({ ...NO_WISHES, order: "name" })).toBe(true);
 });
 
 const project = (id: string, rest: Partial<Project> = {}): Project => ({
@@ -85,8 +104,14 @@ test("a project that is not confirmed or not known is not made up", () => {
 });
 
 test("entries are found by what the player asks for", () => {
-  expect(names({ search: " A" })).toBe("a");
+  expect(names({ search: " B" })).toBe("b");
   expect(names({ search: "P1" })).toBe("p");
+  // All words, in any order, and also in the description and the mode.
+  const told = group([server("Harbor", { summary: "Jobs and police", mode: "Roleplay" }), server("Bay")], []);
+  const found = (search: string) => browse(told, { ...NO_WISHES, search }).map(({ id }) => id);
+  expect(found("police harbor")).toEqual(["Harbor"]);
+  expect(found("rolepl")).toEqual(["Harbor"]);
+  expect(found("police bay")).toEqual([]);
   expect(names({ mode: "Roleplay" })).toBe("ba");
   expect(names({ game: "two" })).toBe("a");
 });

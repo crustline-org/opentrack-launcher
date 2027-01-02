@@ -1,12 +1,25 @@
 // The page with the servers: how many people play, the projects and servers as
 // tiles or lines, and what is chosen at the bottom.
-import { best, browse, type Crowd, type Entry, modes, NO_WISHES, room, type View } from "./browse";
+import {
+  best,
+  browse,
+  type Crowd,
+  type Entry,
+  inView,
+  isWishing,
+  languages,
+  modes,
+  NO_WISHES,
+  type Order,
+  room,
+  type View,
+} from "./browse";
 import { chart, peak, spark } from "./chart";
 import type { Context } from "./context";
 import { problemView } from "./dialogs";
 import { el } from "./dom";
 import type { Series, Server, Totals } from "./engine";
-import { flag } from "./flags";
+import { flag, languageName } from "./flags";
 import { icon } from "./icons";
 import { loader } from "./loader";
 import { date, number, t } from "./texts";
@@ -15,7 +28,8 @@ import { date, number, t } from "./texts";
 const ROWS = 12;
 /** So far below the window, in pixels, the next rows are already there. */
 const AHEAD = 1200;
-const MAX_MODES = 5;
+/** Our Hubs name six for the servers without a node. */
+const MAX_MODES = 7;
 const MAX_FLAGS = 3;
 const TILE_WIDTH = 284;
 const LINE_WIDTH = 500;
@@ -46,6 +60,7 @@ export class ListPage {
   private readonly notice = el("div", { class: "notice" });
   private readonly head = el("div", { class: "head" });
   private readonly tools = el("div", { class: "tools" });
+  private readonly choices = el("div", { class: "choices" });
   private readonly filters = el("div", { class: "filters" });
   private readonly sum = el("div", { class: "sum" });
   private readonly styles = el("div", { class: "styles" });
@@ -64,7 +79,7 @@ export class ListPage {
         this.drawList();
       },
     });
-    this.tools.append(search, this.filters, this.sum, this.styles);
+    this.tools.append(search, this.choices, this.sum, this.styles, this.filters);
     this.main = el("main", { class: "list" }, this.notice, this.head, this.tools, this.bands);
     this.element = el("div", { class: "list-page" }, this.main, this.bar);
     this.main.addEventListener("scroll", () => this.extend(), { passive: true });
@@ -233,31 +248,63 @@ export class ListPage {
       this.rows = ROWS;
       this.drawList();
     };
-    const known = modes(this.entries, MAX_MODES);
-    const select = el(
-      "select",
-      { "aria-label": t("module"), onchange: search(() => (wishes.game = select.value)) },
-      el("option", { value: "" }, t("module.all")),
-      ...look.clients.map(({ name, game }) => el("option", { value: game, selected: game === wishes.game }, name)),
-    );
-    const crowds = { "": t("crowd.all"), some: t("crowd.some"), none: t("crowd.none") };
-    const crowd = el(
-      "select",
-      { "aria-label": t("players"), onchange: search(() => (wishes.crowd = crowd.value as Crowd)) },
-      ...Object.entries(crowds).map(([value, text]) => el("option", { value, selected: value === wishes.crowd }, text)),
-    );
+    const known = modes(inView(this.entries, wishes.view), MAX_MODES);
+    if (wishes.mode && !known.includes(wishes.mode)) known.push(wishes.mode);
+    const select = (label: string, chosen: string, options: [string, string][], set: (value: string) => void) => {
+      const list: HTMLSelectElement = el(
+        "select",
+        {
+          "aria-label": label,
+          class: chosen ? "on" : "",
+          onchange: () => {
+            set(list.value);
+            list.className = list.value ? "on" : "";
+            search(() => {})();
+          },
+        },
+        ...options.map(([value, text]) => el("option", { value, selected: value === chosen }, text)),
+      );
+      return list;
+    };
+    const shown = inView(this.entries, wishes.view);
+    const spoken = languages(shown);
+    // The language that is chosen stays, even if its last server has gone.
+    if (wishes.language && !spoken.some(([code]) => code === wishes.language)) spoken.push([wishes.language, 0]);
+    const games = look.clients.map(({ name, game }): [string, string] => [game, name]);
+    const tongues = spoken.map(([code, count]): [string, string] => [code, `${languageName(code)} (${number(count)})`]);
+    const crowds: [Crowd, string][] = [["", t("crowd.all")], ["some", t("crowd.some")], ["none", t("crowd.none")]];
+    const orders: [Order, string][] = [["", t("order.players")], ["name", t("order.name")]];
+    const hasLocked = shown.some(({ servers }) => servers.some((server) => server.is_locked));
     // An open list of the system would close.
-    if (!this.filters.contains(document.activeElement) || document.activeElement?.tagName !== "SELECT") {
-      this.filters.replaceChildren(
-        ...(known.length > 1
-          ? ["", ...known].map((mode) =>
-              this.chip(mode || t("all"), wishes.mode === mode, search(() => (wishes.mode = mode))),
-            )
+    if (!(document.activeElement instanceof HTMLSelectElement && this.choices.contains(document.activeElement))) {
+      this.choices.replaceChildren(
+        ...(games.length > 1
+          ? [select(t("module"), wishes.game, [["", t("module.all")], ...games], (value) => (wishes.game = value))]
           : []),
-        ...(look.clients.length > 1 ? [select] : []),
-        crowd,
+        ...(tongues.length > 1
+          ? [
+              select(t("language.all"), wishes.language, [["", t("language.all")], ...tongues], (value) => {
+                wishes.language = value;
+              }),
+            ]
+          : []),
+        select(t("players"), wishes.crowd, crowds, (value) => (wishes.crowd = value as Crowd)),
+        select(t("order"), wishes.order, orders, (value) => (wishes.order = value as Order)),
       );
     }
+    this.filters.replaceChildren(
+      ...(known.length > 1
+        ? ["", ...known].map((mode) =>
+            this.chip(mode || t("all"), wishes.mode === mode, search(() => (wishes.mode = mode))),
+          )
+        : []),
+      ...(hasLocked || wishes.isOpen
+        ? [this.chip(t("locked.without"), wishes.isOpen, search(() => (wishes.isOpen = !wishes.isOpen)))]
+        : []),
+      ...(isWishing(wishes)
+        ? [el("button", { type: "button", class: "chip reset", onclick: () => this.reset() }, t("reset"))]
+        : []),
+    );
     this.sum.textContent = count > 0 ? t("found", { count: number(count) }) : "";
     const style = (isList: boolean) => () => {
       this.isList = isList;
@@ -359,6 +406,14 @@ export class ListPage {
     }
   }
 
+  private reset() {
+    this.wishes = { ...NO_WISHES, view: this.view };
+    this.tools.querySelector("input")!.value = "";
+    this.rows = ROWS;
+    this.choices.replaceChildren();
+    this.drawList();
+  }
+
   private outsideHead(): HTMLElement {
     return el("div", { class: "outside-head" }, el("h2", {}, t("outside")), el("p", {}, t("outside.text")));
   }
@@ -370,18 +425,13 @@ export class ListPage {
     }
     const { view } = this.wishes;
     const hasOthers = browse(this.entries, { ...NO_WISHES, view }).length > 0;
-    const reset = () => {
-      this.wishes = { ...NO_WISHES, view };
-      this.tools.querySelector("input")!.value = "";
-      this.drawList();
-    };
     return el(
       "div",
       { class: "empty" },
       // The problem above the list already says why it is empty.
       (hasOthers || list.problem === null || view !== "servers") &&
         el("p", {}, t(hasOthers ? "none_found" : `none.${view}`)),
-      hasOthers && el("button", { type: "button", onclick: reset }, t("show_all")),
+      hasOthers && el("button", { type: "button", onclick: () => this.reset() }, t("show_all")),
     );
   }
 
@@ -477,7 +527,7 @@ export class ListPage {
               "span",
               { class: "about" },
               el("span", { class: "pair" }, parts.name, parts.count),
-              el("span", { class: "summary" }, entry.summary ?? ""),
+              el("span", { class: "summary", title: entry.summary }, entry.summary ?? ""),
               el("span", { class: "pair" }, parts.kind, parts.state),
             ),
           ]),
@@ -497,7 +547,9 @@ export class ListPage {
     this.drawBands();
     if (!isOpen) return;
     const [tile, area] = [this.bands.querySelector(".entry.on"), this.main];
-    if (tile) area.scrollTop += tile.getBoundingClientRect().top - area.getBoundingClientRect().top - GAP;
+    // The row with the filters stays at the top.
+    const above = this.tools.offsetHeight + GAP;
+    if (tile) area.scrollTop += tile.getBoundingClientRect().top - area.getBoundingClientRect().top - above;
   }
 
   /** The servers of a project, below the row with its tile. */

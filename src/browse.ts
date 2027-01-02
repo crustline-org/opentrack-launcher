@@ -11,12 +11,33 @@ export interface Wishes {
   /** What the servers announce as their game, which stands for the module. */
   game: string;
   crowd: Crowd;
+  /** Code such as `en`. */
+  language: string;
+  /** Without those that ask for a password, which the launcher cannot enter. */
+  isOpen: boolean;
+  order: Order;
 }
 
 /** Those with players, those without, or both. */
 export type Crowd = "" | "some" | "none";
 
-export const NO_WISHES: Wishes = { view: "servers", search: "", mode: "", game: "", crowd: "" };
+/** As the list comes, which is by players or as the owner wants it, or by name. */
+export type Order = "" | "name";
+
+export const NO_WISHES: Wishes = {
+  view: "servers",
+  search: "",
+  mode: "",
+  game: "",
+  crowd: "",
+  language: "",
+  isOpen: false,
+  order: "",
+};
+
+/** Whether something other than the view narrows or sorts the list. */
+export const isWishing = (wishes: Wishes) =>
+  Object.entries(NO_WISHES).some(([key, none]) => key !== "view" && wishes[key as keyof Wishes] !== none);
 
 /** One line of the list: a project with its servers, or a server on its own. */
 export interface Entry {
@@ -103,16 +124,42 @@ export const inView = (entries: Entry[], view: View) => entries.filter(BELONGS[v
 const plain = (text: string | null) => (text ?? "").trim().toLocaleLowerCase();
 
 export function browse(entries: Entry[], wishes: Wishes): Entry[] {
-  const words = plain(wishes.search);
+  const words = plain(wishes.search).split(/\s+/);
+  const isFound = (entry: Entry) =>
+    [entry, ...entry.servers].some(({ name, summary, mode }) => {
+      const text = plain([name, summary, mode].join(" "));
+      return words.every((word) => text.includes(word));
+    });
   const found = inView(entries, wishes.view).filter(
     (entry) =>
-      [entry, ...entry.servers].some(({ name }) => plain(name).includes(words)) &&
+      isFound(entry) &&
       (!wishes.mode || plain(entry.mode) === plain(wishes.mode)) &&
       (!wishes.game || entry.game === wishes.game) &&
+      (!wishes.language || languagesOf(entry).has(wishes.language)) &&
+      (!wishes.isOpen || entry.servers.some((server) => !server.is_locked)) &&
       // A server that no Hub lists at the moment has nobody on it, as far as we know.
       (!wishes.crowd || (wishes.crowd === "some") === (entry.players ?? 0) > 0),
   );
+  if (wishes.order === "name") {
+    // Those without a node stay below.
+    const last = (entry: Entry) => Number(entry.isOutside);
+    return found.sort((a, b) => last(a) - last(b) || BY_NAME.compare(sortable(a.name), sortable(b.name)));
+  }
   return wishes.view === "recent" ? found.sort((a, b) => b.played! - a.played!) : found;
+}
+
+const BY_NAME = new Intl.Collator(undefined, { numeric: true });
+/** Many names begin with an ornament. */
+const sortable = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, "");
+
+const languagesOf = (entry: Entry) =>
+  new Set([...entry.languages, ...entry.servers.flatMap(({ languages }) => languages)]);
+
+/** Each language with the number of entries that have it, the most common first. */
+export function languages(entries: Entry[]): [string, number][] {
+  const found = new Map<string, number>();
+  for (const code of entries.flatMap((entry) => [...languagesOf(entry)])) found.set(code, (found.get(code) ?? 0) + 1);
+  return [...found].sort(([a, one], [b, other]) => other - one || a.localeCompare(b));
 }
 
 /** The modes that most entries have. The spelling that comes first stands for the others. */
