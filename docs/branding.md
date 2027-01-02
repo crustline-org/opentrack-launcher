@@ -150,6 +150,7 @@ For each layer:
 | `folders` | Variables with folders of the layer, such as `{ "EXAMPLE_DLSS": "dlss" }`. They are set only if the folder is there |
 | `choices` | What the player has chosen in the layer's own launcher, so that the game looks the same from here. `file` is a JSON file in `%APPDATA%`. Each of the `values` has a `field`, such as `launch.resolution`, an `argument` or a `variable` for the layer, and what is `usual` without a choice. `{screen}` is the size of the screen, at most 1920x1200. Put `{choices}` where the arguments belong |
 | `modules_variable` | The variable with the folder of modules, if the layer loads them itself. Otherwise the launcher loads your library before the layer runs, which works only on Windows |
+| `modules_link` | Instead of `modules_variable`, for a layer that loads modules only from a `folder` of its own, such as `mods` in `{home}`. Your starter has it lead to the module while the game runs. The `environment` in it then takes the place of the same variables of the layer |
 
 `{game}` is the path of the game, and `{home}` the folder of the layer. The launcher downloads no games, and a layer or a module only if its `download` says from where.
 
@@ -189,7 +190,7 @@ Put your starter with everything it needs into a folder `extra` at the top of th
 | `with` | Files that must be in the same folder too |
 | `arguments` | For your starter. `{file}` is the path of the file, and `{folder}` its folder |
 | `modules` | The folder with the module itself, if it is another one than that of `file` |
-| `is_loaded_by_starter` | `true` if your starter can load it into any layer. Otherwise it works only with a layer that has a `modules_variable` |
+| `is_loaded_by_starter` | `true` if your starter can load it into any layer. Otherwise it works only with a layer that has a `modules_variable` or a `modules_link` |
 | `download` | Where the launcher can get the module. Without it, the player installs it |
 
 #### A download
@@ -240,6 +241,7 @@ The starter gets these arguments, then your own, then `--report --` and the comm
 | `--join` | ServerID, or the number of a [server without a node](#servers-without-a-node), if the player has chosen a server in the launcher |
 | The `arguments` of the module | See above |
 | `--mods-variable` | The `modules_variable` of the layer, if it has one and the starter loads the module |
+| `--mods-link`, `--mods-from` | The folder of the `modules_link`, and the one with the module to which it has to lead while the game runs. Only if the layer has one and the starter does not load the module |
 | `--name` | The `name` of the module. Only if there are several |
 | `--also` | One for each other module: its `name` and `game` as JSON in one line, with the `arguments` and the `environment` that it needs instead of those of the first one. Both are missing if the module is not on the computer or the layer cannot load it |
 

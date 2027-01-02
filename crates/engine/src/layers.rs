@@ -51,6 +51,9 @@ pub struct Preset {
     /// the module of the server owner itself. Otherwise the launcher does.
     #[serde(default)]
     pub modules_variable: Option<String>,
+    /// Instead of that: a folder of its own, from which the layer loads modules.
+    #[serde(default)]
+    pub modules_link: Option<ModulesLink>,
     /// Where the launcher can get it if the player agrees. Without it, the
     /// player installs the layer.
     #[serde(default)]
@@ -59,6 +62,25 @@ pub struct Preset {
     /// the launcher downloads gets a copy of it.
     #[serde(default)]
     pub keep: Vec<PathBuf>,
+}
+
+/// The starter of the owner has this folder lead to a module while the game runs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModulesLink {
+    /// As seen from `{home}`.
+    pub folder: PathBuf,
+    /// Takes the place of these variables of the layer while it loads a module.
+    #[serde(default)]
+    pub environment: Environment,
+}
+
+/// How a layer loads modules itself.
+#[derive(Clone, Copy, Debug)]
+pub enum Modules<'a> {
+    /// From the folder that this variable names.
+    Variable(&'a str),
+    Link(&'a ModulesLink),
 }
 
 /// A layer on this computer.
@@ -150,13 +172,16 @@ impl Layer {
         choices.map(Choices::of_this_computer).unwrap_or_default()
     }
 
-    /// Whether it loads modules itself.
-    pub fn takes_modules(&self) -> bool {
-        self.modules_variable().is_some()
-    }
-
     pub fn modules_variable(&self) -> Option<&str> {
         self.preset.as_ref()?.modules_variable.as_deref()
+    }
+
+    pub fn modules(&self) -> Option<Modules<'_>> {
+        self.preset.as_ref()?.modules()
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
     }
 
     /// Puts paths into a text. Each argument stays one argument, whatever the
@@ -185,6 +210,11 @@ impl Layer {
 }
 
 impl Preset {
+    pub fn modules(&self) -> Option<Modules<'_>> {
+        let variable = self.modules_variable.as_deref().map(Modules::Variable);
+        variable.or(self.modules_link.as_ref().map(Modules::Link))
+    }
+
     pub fn fits(&self, program: &Path) -> bool {
         let same_name = match (self.program.file_name(), program.file_name()) {
             (Some(own), Some(other)) => own.eq_ignore_ascii_case(other),
@@ -264,10 +294,14 @@ pub fn chosen<'a>(
     if let Some(program) = choice {
         return layers.iter().find(|layer| layer.program == program);
     }
-    let mut ready = layers.iter().filter(|layer| is_program(&layer.program));
-    let first = ready.clone().next();
-    let fitting = ready.find(|layer| with_modules && layer.takes_modules());
-    fitting.or(first)
+    let ready = layers.iter().filter(|layer| is_program(&layer.program));
+    // A variable changes nothing in the folder of the layer, so it comes first.
+    ready.min_by_key(|layer| match layer.modules() {
+        _ if !with_modules => 0,
+        Some(Modules::Variable(_)) => 0,
+        Some(Modules::Link(_)) => 1,
+        None => 2,
+    })
 }
 
 /// Looks at the file without running it.
@@ -370,6 +404,7 @@ mod tests {
                 .into(),
             choices: None,
             modules_variable: None,
+            modules_link: None,
             download: None,
             keep: Vec::new(),
         }
@@ -416,6 +451,21 @@ mod tests {
                 .show(true)
                 .is_ready
         );
+        // One that loads modules, and best by a variable, wherever they were found.
+        let mut layers = layers;
+        let link = ModulesLink {
+            folder: "mods".into(),
+            environment: Environment::new(),
+        };
+        layers[1].preset.as_mut().unwrap().modules_link = Some(link);
+        let linked = layers[1].program.clone();
+        assert_eq!(chosen(&layers, None, true).unwrap().program, linked);
+        assert_eq!(chosen(&layers, None, false).unwrap().program, one);
+        let mut last = layers[0].clone();
+        last.program = own.clone();
+        last.preset.as_mut().unwrap().modules_variable = Some("MODS".into());
+        layers[2] = last;
+        assert_eq!(chosen(&layers, None, true).unwrap().program, own);
         // A choice that has disappeared is not silently replaced.
         assert!(chosen(&layers, Some(Path::new("other.exe")), false).is_none());
     }

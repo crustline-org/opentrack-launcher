@@ -138,6 +138,7 @@
             "VISE_DISABLE_BOOTSTRAP": "1",
             "LARP_DATA_DIR": "{home}/data"
           },
+          "modules_link": { "folder": "mods", "environment": { "LARP_NO_MODS": "0" } },
           "download": {
             "kind": "archive",
             "from": "https://github.com/larp-more-better/larp-more-better/releases/download/v0.8.1/LarpMoreBetter-0.8.1.zip",

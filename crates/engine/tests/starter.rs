@@ -261,6 +261,43 @@ async fn each_module_goes_into_the_game_in_its_own_way() {
         play(&engine, "Two").await.unwrap_err().code,
         Code::LayerUnfit
     );
+
+    // One that loads them only from a folder of its own.
+    let layer = &mut brand["game"]["start"]["layers"][0];
+    layer["environment"] = json!({ "NO_MODULES": "1" });
+    layer["modules_link"] = json!({ "folder": "mods", "environment": { "NO_MODULES": "0" } });
+    computer.write("brand/brand.json", &brand.to_string());
+    let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" \"$NO_MODULES\" > \"$0.seen\"; echo running";
+    computer.write("starter/start.sh", script);
+    let engine = computer.reopen();
+    play(&engine, "Two").await.unwrap();
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    let from = format!("{folder}/mods");
+    let home = Path::new(
+        seen.lines()
+            .skip_while(|line| *line != "--")
+            .nth(1)
+            .unwrap(),
+    );
+    let link = home.with_file_name("mods");
+    let link = link.to_str().unwrap();
+    assert!(seen.contains(&format!("--mods-link\n{link}\n--mods-from\n{from}\n")));
+    assert!(seen.ends_with("\n0\n"));
+    // The starter loads this one, and no other may get into the game.
+    let one = json!({
+        "name": "One", "game": "org.example.one", "arguments": ["--client", client],
+        "environment": { "NO_MODULES": "1" },
+    });
+    assert_eq!(also(&seen), one);
+    play(&engine, "One").await.unwrap();
+    let seen = fs::read_to_string(computer.path("starter/start.sh.seen")).unwrap();
+    let two = json!({
+        "name": "Two", "game": "org.example.two",
+        "arguments": ["--two", folder, "--mods-link", link, "--mods-from", from],
+        "environment": { "NO_MODULES": "0" },
+    });
+    assert_eq!(also(&seen), two);
+    assert!(seen.ends_with("\n1\n"));
 }
 
 #[tokio::test]

@@ -172,7 +172,8 @@ pub fn prepare(brand: &Brand, places: &Places<'_>, wish: &Wish<'_>) -> Result<Re
                 let target = Target {
                     game: &game,
                     layer: command.as_std(),
-                    modules_variable: layer.modules_variable(),
+                    home: layer.home(),
+                    modules: layer.modules(),
                 };
                 let command = starter::command(brand, starter, places, &target, wish)?;
                 return Ok(Ready::Starter(command));

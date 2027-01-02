@@ -16,6 +16,8 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use crate::brand::{Brand, Client, Starter};
+use crate::game::join;
+use crate::layers::Modules;
 use crate::play::{Places, Stage, beside};
 use crate::problem::{Code, Problem, Result};
 use crate::text::clean;
@@ -48,7 +50,10 @@ pub struct Target<'a> {
     pub game: &'a Path,
     /// With its arguments and its environment.
     pub layer: &'a std::process::Command,
-    pub modules_variable: Option<&'a str>,
+    /// The folder of the layer.
+    pub home: &'a Path,
+    /// `None` if the layer loads none itself.
+    pub modules: Option<Modules<'a>>,
 }
 
 pub fn command(
@@ -88,16 +93,18 @@ pub fn command(
     if brand.outside.is_some() {
         command.arg("--outside");
     }
+    let mut environment = Vec::new();
     if let Some((client, file)) = wish.client {
-        let way = Way::new(client, file, target.modules_variable);
+        let way = Way::new(client, file, target);
         let way = way.ok_or_else(|| Problem::new(Code::LayerUnfit, &client.name))?;
-        command.args(way.arguments).envs(way.environment);
+        command.args(way.arguments);
+        environment = way.environment;
         if !wish.others.is_empty() {
             command.arg("--name").arg(&client.name);
         }
     }
     for (client, file) in &wish.others {
-        let also = also(client, file.as_deref(), target.modules_variable);
+        let also = also(client, file.as_deref(), target);
         command.arg("--also").arg(also);
     }
     command.args(&starter.arguments).args(["--report", "--"]);
@@ -108,6 +115,7 @@ pub fn command(
             command.env(name, value);
         }
     }
+    command.envs(environment);
     #[cfg(windows)]
     {
         /// The launcher shows what happens, so nobody needs a black window.
@@ -120,19 +128,41 @@ pub fn command(
 /// How a module gets into the game.
 struct Way {
     arguments: Vec<OsString>,
-    environment: Option<(String, PathBuf)>,
+    /// Goes before that of the layer.
+    environment: Vec<(String, OsString)>,
 }
 
 impl Way {
     /// `None` if the layer cannot load it.
-    fn new(client: &Client, file: &Path, modules_variable: Option<&str>) -> Option<Self> {
+    fn new(client: &Client, file: &Path, target: &Target<'_>) -> Option<Self> {
         let mut arguments: Vec<_> = filled(client, file).collect();
-        let mut environment = None;
-        match modules_variable {
-            Some(variable) if client.is_loaded_by_starter => {
+        let mut environment = Vec::new();
+        match target.modules {
+            Some(Modules::Variable(variable)) if client.is_loaded_by_starter => {
                 arguments.extend(["--mods-variable".into(), variable.into()]);
             }
-            Some(variable) => environment = Some((variable.into(), client.modules_folder(file))),
+            Some(Modules::Variable(variable)) => {
+                environment.push((variable.into(), client.modules_folder(file).into()));
+            }
+            // The module before it may have needed others.
+            Some(Modules::Link(link)) if client.is_loaded_by_starter => {
+                let usual = target.layer.get_envs().filter_map(|(name, value)| {
+                    let name = name.to_str()?;
+                    let is_changed = link.environment.contains_key(name);
+                    is_changed.then_some((name.to_owned(), value?.to_owned()))
+                });
+                environment.extend(usual);
+            }
+            Some(Modules::Link(link)) => {
+                arguments.extend([
+                    "--mods-link".into(),
+                    join(target.home, &link.folder).into(),
+                    "--mods-from".into(),
+                    client.modules_folder(file).into(),
+                ]);
+                let changed = link.environment.iter();
+                environment.extend(changed.map(|(name, value)| (name.clone(), value.into())));
+            }
             None if client.is_loaded_by_starter => {}
             None => return None,
         }
@@ -147,8 +177,8 @@ impl Way {
         let arguments = self.arguments.iter().map(|text| text.to_str());
         let arguments: Option<Vec<_>> = arguments.collect();
         let mut environment = Map::new();
-        if let Some((name, folder)) = &self.environment {
-            environment.insert(name.clone(), folder.to_str()?.into());
+        for (name, value) in &self.environment {
+            environment.insert(name.clone(), value.to_str()?.into());
         }
         Some((arguments?.into(), environment.into()))
     }
@@ -156,8 +186,8 @@ impl Way {
 
 /// One line about a module to which the starter can change. Without
 /// `arguments`, its servers are only shown.
-fn also(client: &Client, file: Option<&Path>, modules_variable: Option<&str>) -> String {
-    let way = file.and_then(|file| Way::new(client, file, modules_variable)?.to_json());
+fn also(client: &Client, file: Option<&Path>, target: &Target<'_>) -> String {
+    let way = file.and_then(|file| Way::new(client, file, target)?.to_json());
     let mut also = json!({ "name": client.name, "game": client.game });
     if let Some((arguments, environment)) = way {
         also["arguments"] = arguments;

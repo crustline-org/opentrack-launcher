@@ -152,7 +152,7 @@
                           "with": { "type": "array", "items": { "type": "string" }, "description": "Files that must be in the same folder too." },
                           "arguments": { "type": "array", "items": { "type": "string" }, "description": "For the starter. {file} is the path of the file, and {folder} its folder." },
                           "modules": { "type": "string", "description": "The folder with the module, as seen from the one of the file. Without it, the same folder." },
-                          "is_loaded_by_starter": { "type": "boolean", "description": "The starter can load it into any layer. Otherwise it needs a layer with a modules_variable." },
+                          "is_loaded_by_starter": { "type": "boolean", "description": "The starter can load it into any layer. Otherwise it needs a layer with a modules_variable or a modules_link." },
                           "download": {
                             "type": "object",
                             "description": "Where the launcher gets it if the player agrees. Without it, the player installs the module.",
@@ -222,6 +222,16 @@
                       },
                       "keep": { "type": "array", "items": { "type": "string" }, "description": "What the layer writes into {home}, such as saved games. A newer version that the launcher downloads gets a copy." },
                       "modules_variable": { "type": "string", "description": "Variable that names the folder with modules, if the layer loads them itself." },
+                      "modules_link": {
+                        "type": "object",
+                        "description": "Instead of modules_variable: a folder of the layer from which it loads modules. Needs a starter.",
+                        "required": ["folder"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "folder": { "type": "string", "description": "As seen from {home}." },
+                          "environment": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Takes the place of these variables of the layer while it loads a module." }
+                        }
+                      },
                       "download": {
                         "type": "object",
                         "description": "Where the launcher gets it if the player agrees. Only for a layer that is unpacked.",

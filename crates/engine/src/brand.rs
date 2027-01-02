@@ -284,8 +284,7 @@ impl Start {
             let fitting = self.clients().iter();
             let fitting = fitting.filter(|client| client.is_loaded_by_starter);
             let fitting: Vec<_> = fitting.map(|client| client.name.clone()).collect();
-            let takes_all =
-                layer.modules_variable.is_some() || fitting.len() == self.clients().len();
+            let takes_all = layer.modules().is_some() || fitting.len() == self.clients().len();
             shown.push(ShownLayer {
                 name: layer.name.clone(),
                 note: layer.note.clone(),
@@ -545,6 +544,18 @@ impl Brand {
                             .chain(layer.folders.keys())
                             .chain(values.iter().filter_map(|value| value.variable.as_ref())),
                     )?;
+                    if let Some(link) = &layer.modules_link {
+                        files.push(&link.folder);
+                        // Otherwise it would stay for the modules of the starter.
+                        let mut names = link.environment.keys();
+                        ensure!(
+                            starter.is_some()
+                                && layer.modules_variable.is_none()
+                                && names.all(|name| layer.environment.contains_key(name)),
+                            "the layer {:?} cannot have this modules_link",
+                            layer.name
+                        );
+                    }
                     ensure!(
                         !layer.unpacked || layer.program.components().count() > 1,
                         "the program of the layer {:?} names no folder",
@@ -817,7 +828,7 @@ mod tests {
             })
         };
         assert!(read(|_| {}).is_ok());
-        let cases: [(Change, &str); 9] = [
+        let cases: [(Change, &str); 10] = [
             (
                 |start| {
                     let from = "http://example.org";
@@ -868,6 +879,10 @@ mod tests {
             (
                 |start| start["layers"][0]["modules_variable"] = json!("a=b"),
                 "a=b",
+            ),
+            (
+                |start| start["layers"][0]["modules_link"] = json!({ "folder": "../mods" }),
+                "modules_link",
             ),
             (
                 |start| {
