@@ -922,7 +922,6 @@ main {
 }
 
 .filters,
-.pages,
 .styles {
   display: flex;
   flex-wrap: wrap;
@@ -930,24 +929,8 @@ main {
   gap: 6px;
 }
 
-.pages {
+.sum {
   margin-left: auto;
-}
-
-.pages:empty {
-  display: none;
-}
-
-.pages:empty + .styles {
-  margin-left: auto;
-}
-
-.pages .chip {
-  min-width: 44px;
-}
-
-.pages > span {
-  margin-right: 4px;
   font-weight: 600;
   white-space: nowrap;
   color: var(--muted);
