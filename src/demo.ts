@@ -122,16 +122,16 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
 /** From the lists of their multiplayers. */
 const OUTSIDE: Server[] = (
   [
-    ["Порт Юг RP", "app.fastermp", 113, 1000],
-    ["Ocean Mile", "app.vimp", 98, 255, "locked"],
-    ["Bairro Alto RP", "app.fastermp", 61, 512],
-    ["Night Shift", "app.fastermp", 47, 100],
-    ["Гонки у моста", "app.vimp", 20, 64],
-    ["Capture Point", "app.vimp", 16, 16],
-    ["Quiet Bay", "app.fastermp", 0, 64],
-    ["Пустошь", "app.vimp", 0, 32],
+    ["Порт Юг RP", "app.fastermp", 113, 1000, false, "Roleplay", ["ru"], "Экономика, работы, полиция и EMS. Голосовой чат рядом, обучение новичков и автошкола"],
+    ["Ocean Mile", "app.vimp", 98, 255, true, null, [], null],
+    ["Bairro Alto RP", "app.fastermp", 61, 512, false, "Roleplay", ["pt"], "Empregos, casas e facções. Comece com $1M"],
+    ["Night Shift", "app.fastermp", 47, 100, false, "Freeroam", ["en", "de"], "Free roam with friends, all cars unlocked"],
+    ["Гонки у моста", "app.vimp", 20, 64, false, "Racing", ["ru"], null],
+    ["Capture Point", "app.vimp", 16, 16, false, "PvP", [], null],
+    ["Quiet Bay", "app.fastermp", 0, 64, false, "Co-op", ["en"], "Play the story together"],
+    ["Пустошь", "app.vimp", 0, 32, false, null, ["ru"], null],
   ] as const
-).map(([name, game, players, max_players, locked], index) => ({
+).map(([name, game, players, max_players, is_locked, mode, languages, summary], index) => ({
   id: id(index, "e"),
   name,
   game,
@@ -142,10 +142,10 @@ const OUTSIDE: Server[] = (
   hubs: 0,
   is_saved: false,
   is_outside: true,
-  is_locked: locked !== undefined,
-  languages: [],
-  mode: null,
-  summary: null,
+  is_locked,
+  languages: [...languages],
+  mode,
+  summary,
   // Only one of the lists has them.
   picture: game === "app.fastermp" ? id(index, LOGO) : null,
   is_favourite: false,
