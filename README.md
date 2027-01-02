@@ -34,7 +34,7 @@ Download it from the [releases](https://github.com/crustline-org/opentrack-launc
 - **No account.** A key on the computer takes its place. Every server recognizes the player by it, and no two servers see the same one.
 - **24 words instead of "forgot password".** They bring the player to another computer.
 - **The game is found by itself**, wherever it is on the computer, and so are the compatibility layer and the multiplayer modules: Sawgrass, FasterMP, AmericasM, ReVIved-MP and VI-MP. The launcher starts the one that the chosen server needs.
-- **A compatibility layer from a list.** If there is none, the player ticks those that the launcher should download. So far this is LARP More Better 0.8.1, which works only with servers of Sawgrass. The launcher also finds VODKA and others that the player has installed.
+- **A compatibility layer from a list.** If there is none, the player ticks those that the launcher should download. So far this is LARP More Better 0.8.1. The launcher also finds VODKA and others that the player has installed.
 - **Modules come by themselves.** If FasterMP, AmericasM, ReVIved-MP or VI-MP is missing, the launcher offers to [download it](docs/branding.md#a-download) from the site of its authors. It uses only files that the authors have signed, or the exact version that we tried.
 - **Projects and single servers in one list.** A project opens and shows its servers, and "Quick start" picks one with many players and free room.
 - **A list that nobody can switch off.** It comes from several independent Hubs. Servers that the player knows work even if all Hubs are gone.
@@ -108,7 +108,7 @@ flowchart LR
 - **A start of the real San Andreas** through this launcher.
 - **The service on Linux.** There, only the permissions of the file protect the key, and servers that ask for a chip do not let players in.
 - **A try of the service on many real computers.** So far, automatic checks have used it.
-- **A try of FasterMP, AmericasM, ReVIved-MP and VI-MP with this launcher.** Automatic checks start an invented module in their way. They need a layer that loads modules, such as VODKA.
+- **A try of FasterMP, AmericasM, ReVIved-MP and VI-MP with this launcher.** Automatic checks start an invented module in their way. They need a layer that loads modules: VODKA, or LARP More Better 0.8.1, for which the starter has the folder `mods` of the layer lead to the module. Nobody has tried them in LARP More Better yet.
 - **A download of Sawgrass.** Players install it themselves.
 - **The build that a FasterMP server needs.** The servers do not announce it yet, so players get the newest one. FasterMP itself changes to another build if the server refuses it.
 

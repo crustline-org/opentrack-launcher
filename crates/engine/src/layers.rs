@@ -51,10 +51,32 @@ pub struct Preset {
     /// the module of the server owner itself. Otherwise the launcher does.
     #[serde(default)]
     pub modules_variable: Option<String>,
+    /// Instead of that: a folder of its own, from which the layer loads modules.
+    #[serde(default)]
+    pub modules_link: Option<ModulesLink>,
     /// Where the launcher can get it if the player agrees. Without it, the
     /// player installs the layer.
     #[serde(default)]
     pub download: Option<Source>,
+}
+
+/// The starter of the owner has this folder lead to a module while the game runs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModulesLink {
+    /// As seen from `{home}`.
+    pub folder: PathBuf,
+    /// Takes the place of these variables of the layer while it loads a module.
+    #[serde(default)]
+    pub environment: Environment,
+}
+
+/// How a layer loads modules itself.
+#[derive(Clone, Copy, Debug)]
+pub enum Modules<'a> {
+    /// From the folder that this variable names.
+    Variable(&'a str),
+    Link(&'a ModulesLink),
 }
 
 /// A layer on this computer.
@@ -148,11 +170,19 @@ impl Layer {
 
     /// Whether it loads modules itself.
     pub fn takes_modules(&self) -> bool {
-        self.modules_variable().is_some()
+        self.modules().is_some()
     }
 
     pub fn modules_variable(&self) -> Option<&str> {
         self.preset.as_ref()?.modules_variable.as_deref()
+    }
+
+    pub fn modules(&self) -> Option<Modules<'_>> {
+        self.preset.as_ref()?.modules()
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
     }
 
     /// Puts paths into a text. Each argument stays one argument, whatever the
@@ -181,6 +211,11 @@ impl Layer {
 }
 
 impl Preset {
+    pub fn modules(&self) -> Option<Modules<'_>> {
+        let variable = self.modules_variable.as_deref().map(Modules::Variable);
+        variable.or(self.modules_link.as_ref().map(Modules::Link))
+    }
+
     pub fn fits(&self, program: &Path) -> bool {
         let same_name = match (self.program.file_name(), program.file_name()) {
             (Some(own), Some(other)) => own.eq_ignore_ascii_case(other),
@@ -366,6 +401,7 @@ mod tests {
                 .into(),
             choices: None,
             modules_variable: None,
+            modules_link: None,
             download: None,
         }
     }
