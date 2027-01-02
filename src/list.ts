@@ -11,11 +11,12 @@ import { icon } from "./icons";
 import { loader } from "./loader";
 import { date, number, t } from "./texts";
 
-const PAGE = 12;
+/** How many rows are drawn at once. More come before the player has seen them all. */
+const ROWS = 12;
+/** So far below the window, in pixels, the next rows are already there. */
+const AHEAD = 1200;
 const MAX_MODES = 5;
 const MAX_FLAGS = 3;
-/** Buttons for pages around the current one. */
-const NEAR = 2;
 const TILE_WIDTH = 284;
 const LINE_WIDTH = 500;
 const GAP = 12;
@@ -28,7 +29,8 @@ export class ListPage {
   /** Until there is a first list. */
   readonly loader = loader();
   private wishes = { ...NO_WISHES };
-  private page = 0;
+  /** How many rows are there now. */
+  private rows = ROWS;
   private isList = localStorage.getItem(STYLE_KEY) === "list";
   private columns = 1;
   /** The entry and the server that the bar at the bottom shows. */
@@ -45,7 +47,7 @@ export class ListPage {
   private readonly head = el("div", { class: "head" });
   private readonly tools = el("div", { class: "tools" });
   private readonly filters = el("div", { class: "filters" });
-  private readonly pages = el("div", { class: "pages" });
+  private readonly sum = el("div", { class: "sum" });
   private readonly styles = el("div", { class: "styles" });
   private readonly bands = el("div", { class: "bands" });
   private readonly bar = el("footer", { class: "bar" });
@@ -58,21 +60,25 @@ export class ListPage {
       "aria-label": t("search"),
       oninput: () => {
         this.wishes.search = search.value;
-        this.page = 0;
+        this.rows = ROWS;
         this.drawList();
       },
     });
-    this.tools.append(search, this.filters, this.pages, this.styles);
+    this.tools.append(search, this.filters, this.sum, this.styles);
     this.main = el("main", { class: "list" }, this.notice, this.head, this.tools, this.bands);
     this.element = el("div", { class: "list-page" }, this.main, this.bar);
-    new ResizeObserver(() => this.fit()).observe(this.main);
+    this.main.addEventListener("scroll", () => this.extend(), { passive: true });
+    new ResizeObserver(() => {
+      this.fit();
+      this.extend();
+    }).observe(this.main);
     this.draw();
   }
 
   /** The view is chosen in the row at the top. */
   show(view: View) {
     this.wishes.view = view;
-    this.page = 0;
+    this.rows = ROWS;
     this.isOpen = false;
     this.main.scrollTop = 0;
     this.draw();
@@ -84,7 +90,8 @@ export class ListPage {
     if (!entry) return;
     this.wishes = { ...NO_WISHES };
     this.tools.querySelector("input")!.value = "";
-    this.page = Math.floor(this.found.indexOf(entry) / PAGE);
+    const row = this.allRows().findIndex((row) => row.includes(entry));
+    this.rows = Math.max(ROWS, row + 1);
     this.draw();
     this.open(entry, entry.isProject);
     this.server = server;
@@ -223,7 +230,7 @@ export class ListPage {
     this.tools.hidden = look.has_own_servers;
     const search = (change: () => void) => () => {
       change();
-      this.page = 0;
+      this.rows = ROWS;
       this.drawList();
     };
     const known = modes(this.entries, MAX_MODES);
@@ -251,7 +258,7 @@ export class ListPage {
         crowd,
       );
     }
-    this.drawPages(count);
+    this.sum.textContent = count > 0 ? t("found", { count: number(count) }) : "";
     const style = (isList: boolean) => () => {
       this.isList = isList;
       localStorage.setItem(STYLE_KEY, isList ? "list" : "tiles");
@@ -261,28 +268,6 @@ export class ListPage {
     this.styles.replaceChildren(
       this.chip(t("tiles"), !this.isList, style(false)),
       this.chip(t("lines"), this.isList, style(true)),
-    );
-  }
-
-  private drawPages(count: number) {
-    const last = Math.max(0, Math.ceil(count / PAGE) - 1);
-    const go = (page: number) => () => {
-      this.page = page;
-      this.isOpen = false;
-      this.drawList();
-    };
-    const near = Array.from({ length: last + 1 }, (_, page) => page).filter(
-      (page) => page === 0 || page === last || Math.abs(page - this.page) <= NEAR,
-    );
-    const buttons = near.flatMap((page, index) => {
-      const isGap = index > 0 && page - near[index - 1]! > 1;
-      const button = this.chip(number(page + 1), page === this.page, go(page), t("page", { page: number(page + 1) }));
-      return isGap ? [el("span", { "aria-hidden": "true" }, "…"), button] : [button];
-    });
-    const from = this.page * PAGE;
-    const range = `${number(from + 1)}–${number(Math.min(count, from + PAGE))}`;
-    this.pages.replaceChildren(
-      ...(last > 0 ? [el("span", {}, t("range", { range, count: number(count) })), ...buttons] : []),
     );
   }
 
@@ -303,11 +288,10 @@ export class ListPage {
 
   private drawList() {
     const { found } = this;
-    this.page = Math.min(this.page, Math.max(0, Math.ceil(found.length / PAGE) - 1));
     const chosen = found.find(({ id }) => id === this.chosen);
     if (!chosen) {
       this.isOpen = false;
-      this.chosen = found[this.page * PAGE]?.id ?? null;
+      this.chosen = found[0]?.id ?? null;
       this.server = null;
     }
     this.drawTools(found.length);
@@ -328,24 +312,51 @@ export class ListPage {
     if (found.length === 0) {
       bands.replaceChildren(this.empty());
     } else {
-      const shown = found.slice(this.page * PAGE, (this.page + 1) * PAGE);
-      const parts: HTMLElement[] = [];
-      const first = shown.findIndex(({ isOutside }) => isOutside);
-      const end = first < 0 ? shown.length : first;
-      for (let start = 0; start < shown.length; ) {
-        if (start === end) parts.push(this.outsideHead());
-        // The second section begins with a row of its own.
-        const stop = Math.min(start + this.columns, start < end ? end : shown.length);
-        const row = shown.slice(start, stop);
-        start = stop;
-        parts.push(el("div", { class: "band" }, ...row.map((entry) => this.tile(entry))));
-        const open = row.findIndex((entry) => this.isOpen && entry.id === this.chosen);
-        if (open >= 0) parts.push(this.panel(row[open]!, open));
-      }
-      bands.replaceChildren(...parts);
+      bands.replaceChildren(...this.drawRows(0, this.rows));
     }
     if (key !== undefined) bands.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    this.extend();
     this.drawBar();
+  }
+
+  private allRows(): Entry[][] {
+    const { found, columns } = this;
+    const first = found.findIndex(({ isOutside }) => isOutside);
+    const end = first < 0 ? found.length : first;
+    const rows: Entry[][] = [];
+    for (let start = 0; start < found.length; ) {
+      // The second section begins with a row of its own.
+      const stop = Math.min(start + columns, start < end ? end : found.length);
+      rows.push(found.slice(start, stop));
+      start = stop;
+    }
+    return rows;
+  }
+
+  private drawRows(from: number, to: number): HTMLElement[] {
+    const all = this.allRows();
+    return all.slice(from, to).flatMap((row, index) => {
+      const isFirst = row[0]!.isOutside && !all[from + index - 1]?.[0]?.isOutside;
+      const open = row.findIndex((entry) => this.isOpen && entry.id === this.chosen);
+      return [
+        ...(isFirst ? [this.outsideHead()] : []),
+        el("div", { class: "band" }, ...row.map((entry) => this.tile(entry))),
+        ...(open >= 0 ? [this.panel(row[open]!, open)] : []),
+      ];
+    });
+  }
+
+  /** Adds rows until there are enough below the window. */
+  private extend() {
+    const { main, bands } = this;
+    const { length } = this.allRows();
+    // Without a height, the list is not shown.
+    while (main.clientHeight > 0 && this.rows < length) {
+      if (main.scrollHeight - main.scrollTop - main.clientHeight > AHEAD) return;
+      const from = this.rows;
+      this.rows += ROWS;
+      bands.append(...this.drawRows(from, this.rows));
+    }
   }
 
   private outsideHead(): HTMLElement {
