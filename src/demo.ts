@@ -21,6 +21,7 @@
 //   ?release       a published launcher and not a trial build
 //   ?server=ID     a site has opened the launcher at this server, =outside or =project
 //                  for one of those, =gone for one that is not in the list
+//   ?outside=400   few servers with a node, and so many more without one
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -241,9 +242,13 @@ export function demo(options: URLSearchParams): Engine {
       player.settings = structuredClone(settings);
     },
     servers: () => {
-      // With `outside`, there are few others, so that both are on the first page.
+      // With `outside`, there are few others, so that both can be seen at once.
       const own = options.has("outside") ? SERVERS.filter(({ project }) => project === null).slice(0, 4) : SERVERS;
-      const list: ServerList = { servers: [...own, ...OUTSIDE], projects: PROJECTS, asked: 3, problem: null };
+      const many = Array.from({ length: Number(options.get("outside") ?? 0) }, (_, index) => {
+        const server = OUTSIDE[index % OUTSIDE.length]!;
+        return { ...server, id: id(index + 100, "e"), name: `${server.name} ${index}`, players: Math.max(0, 90 - index) };
+      });
+      const list: ServerList = { servers: [...own, ...OUTSIDE, ...many], projects: PROJECTS, asked: 3, problem: null };
       if (state === "empty") [list.servers, list.projects] = [[], []];
       if (state === "offline") {
         list.servers = SERVERS.filter((server) => server.is_saved).map((server) => ({
