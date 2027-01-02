@@ -26,7 +26,7 @@ mod text;
 
 pub use charts::{Series, Totals};
 pub use downloads::{Offer, Progress};
-pub use engine::{Engine, Installed, InstalledClient, Player, PlayerState, ShownGame};
+pub use engine::{Engine, Installed, InstalledClient, LayerUpdate, Player, PlayerState, ShownGame};
 pub use layers::Shown as Layer;
 pub use play::Stage;
 pub use problem::{Code, Problem};

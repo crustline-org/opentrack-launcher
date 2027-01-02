@@ -136,9 +136,15 @@ check(installed() === before, "nothing was installed");
 
 latest = JSON.stringify(right);
 check((await call("new_launcher")).value?.version === version, `version ${version} is found`);
-// The launcher ends before it answers.
-void call("install_launcher", INSTALL);
+// The launcher ends before it answers, unless something is wrong.
+let answer = "no answer";
+void call("install_launcher", INSTALL).then((value) => (answer = JSON.stringify(value)));
 for (let attempt = 0; attempt < 90 && installed() !== version; attempt++) await sleep(1000);
+if (installed() !== version) {
+  console.log(`install_launcher: ${answer}`);
+  console.log(powershell("Get-Process | Where-Object Path -Like '*Temp*' | Format-Table Name, Id, StartTime, Path | Out-String -Width 300"));
+  console.log(`launchers that run: ${running()}`);
+}
 check(installed() === version, `version ${version} is installed`);
 // The installer writes the program first, and may still hold the files of the module.
 function isNew(file) {

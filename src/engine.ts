@@ -60,6 +60,8 @@ export interface Game {
 export interface Installed {
   games: Game[];
   layers: Layer[];
+  /** Newer versions of layers that the launcher has downloaded. */
+  layer_updates: { name: string; version: string }[];
   /** Every module of the brand, and where copies of it are. The first one is used. */
   clients: { name: string; files: string[]; is_downloaded: boolean }[];
   is_complete: boolean;

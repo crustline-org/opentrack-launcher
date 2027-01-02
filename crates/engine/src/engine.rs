@@ -158,11 +158,19 @@ pub struct Installed {
     pub games: Vec<ShownGame>,
     /// The compatibility layers. Empty as well if the game needs none.
     pub layers: Vec<Shown>,
+    /// Those that the launcher has downloaded and of which the brand has a newer version.
+    pub layer_updates: Vec<LayerUpdate>,
     /// The modules that connect the game with servers, all that the brand names.
     pub clients: Vec<InstalledClient>,
     /// Nothing is missing, or the disks were looked through not long ago, so
     /// there is no need to search.
     pub is_complete: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LayerUpdate {
+    pub name: String,
+    pub version: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -427,6 +435,13 @@ impl Engine {
             }
         });
         let clients: Vec<_> = clients.collect();
+        let layer_updates = start.layers().iter().filter_map(|preset| {
+            let store = self.layer_store(preset)?;
+            Some(LayerUpdate {
+                name: preset.name.clone(),
+                version: store.source.label(store.update()?),
+            })
+        });
         let has_layer = layers.iter().any(|layer| layer.is_ready);
         let has_all = (!games.is_empty() || !self.look.asks_for_game)
             && (has_layer || !self.look.uses_layers);
@@ -447,6 +462,7 @@ impl Engine {
         Ok(Installed {
             games: games.collect(),
             layers,
+            layer_updates: layer_updates.collect(),
             clients,
             is_complete,
         })
@@ -808,10 +824,22 @@ impl Engine {
         // A game that runs may use the files.
         let _game = self.game.try_lock().map_err(|_| Code::Busy)?;
         self.is_stopped.store(false, Ordering::Relaxed);
-        let (_, store) = self.downloadable_layer(name)?;
+        let (preset, store) = self.downloadable_layer(name)?;
         let release = store.source.find(Needed::default()).await.map_err(failed)?;
+        // The old version stays, and what it has written too.
+        store.carry(release.version, &preset.keep).map_err(failed)?;
         let put = store.put(&release, &self.is_stopped, on_progress);
-        put.await.map_err(failed)
+        let program = put.await.map_err(failed)?;
+        // An update takes the place of the version that the player has chosen.
+        let _files = self.files.lock().await;
+        let mut settings = self.settings()?;
+        if let Some(chosen) = &mut settings.layer
+            && chosen.starts_with(&store.folder)
+        {
+            chosen.clone_from(&program);
+            settings.write(&self.settings_path())?;
+        }
+        Ok(program)
     }
 
     /// The servers from the Hubs and those that the player has joined.

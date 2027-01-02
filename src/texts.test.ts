@@ -28,6 +28,6 @@ test("the language follows the choice, then the system, then English", () => {
   expect(chooseLanguage("ru", ["en-US"])).toBe("ru");
   expect(chooseLanguage(null, ["xx", "ru-RU"])).toBe("ru");
   expect(chooseLanguage("constructor", ["xx"])).toBe("en");
-  expect(t("range", { range: 1, count: 2 })).toBe("1 of 2");
+  expect(t("found", { count: 2 })).toBe("Found: 2");
   expect(describe("from_the_future")).toBe(t("problem.other"));
 });

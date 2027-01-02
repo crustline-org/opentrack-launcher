@@ -15,9 +15,19 @@ async fn main() -> anyhow::Result<()> {
         anyhow::bail!("{problem}");
     }
     println!("{} Hubs have been asked.", list.asked);
+    let (mut pictures, mut missing) = (0, 0);
     for server in list.servers {
         let players = server.players.unwrap_or_default();
-        println!("{} ({players} players, {} Hubs)", server.name, server.hubs);
+        let lock = if server.is_locked { ", password" } else { "" };
+        println!(
+            "{} ({players} players, {} Hubs{lock})",
+            server.name, server.hubs
+        );
+        if let Some(hash) = server.picture {
+            pictures += 1;
+            missing += usize::from(engine.picture(&hash).await?.is_none());
+        }
     }
+    println!("{pictures} have a picture, and {missing} of these could not be had.");
     Ok(())
 }

@@ -534,6 +534,7 @@ impl Brand {
                     let values = choices.map_or(&[][..], |choices| &choices.values);
                     files.extend([&layer.program].into_iter().chain(&layer.with));
                     files.extend(layer.folders.values());
+                    files.extend(&layer.keep);
                     files.extend(choices.map(|choices| &choices.file));
                     check_variables(
                         layer

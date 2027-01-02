@@ -58,6 +58,10 @@ pub struct Preset {
     /// player installs the layer.
     #[serde(default)]
     pub download: Option<Source>,
+    /// What the layer writes into `{home}`, such as saved games. A newer version that
+    /// the launcher downloads gets a copy of it.
+    #[serde(default)]
+    pub keep: Vec<PathBuf>,
 }
 
 /// The starter of the owner has this folder lead to a module while the game runs.
@@ -403,6 +407,7 @@ mod tests {
             modules_variable: None,
             modules_link: None,
             download: None,
+            keep: Vec::new(),
         }
     }
 

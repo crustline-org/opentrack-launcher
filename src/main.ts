@@ -212,6 +212,8 @@ class Launcher implements Context {
     if (this.installation.layer === null && !layers.every((name) => offered.includes(name)) && !document.querySelector(".overlay")) {
       return this.offerLayers();
     }
+    const updates = this.installation.found.layer_updates.map(({ name, version }) => `${name} ${version}`);
+    if (!updates.every((update) => offered.includes(update)) && !document.querySelector(".overlay")) return this.offerLayerUpdates();
     const names = this.installation.toDownload();
     if (names.every((name) => offered.includes(name)) || document.querySelector(".overlay")) return;
     this.offer(names);
@@ -231,6 +233,16 @@ class Launcher implements Context {
       // A layer that works stays the chosen one.
       const choice = program !== undefined && this.installation.layer === null ? { layer: program } : {};
       void this.change({ offered: [...new Set([...offered, ...names])], ...choice });
+    });
+  }
+
+  offerLayerUpdates() {
+    const updates = this.installation.found.layer_updates;
+    const names = updates.map(({ name }) => name);
+    // The engine puts the new version in the place of the old one.
+    offerDialog(this.engine, this.look, "layer_updates", names, () => {
+      const { offered } = this.player.settings;
+      void this.change({ offered: [...new Set([...offered, ...updates.map(({ name, version }) => `${name} ${version}`)])] });
     });
   }
 

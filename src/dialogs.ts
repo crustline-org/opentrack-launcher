@@ -304,14 +304,15 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
  * Offers modules or layers that are missing, and downloads those that the player
  * wants. `onDone` gets the files that are now there.
  */
-export function offerDialog(engine: Engine, look: Look, kind: "modules" | "layers", names: string[], onDone: (files: string[]) => void) {
-  const isLayers = kind === "layers";
-  const { body, close } = openDialog(t(isLayers ? "layers.title" : "missing.title"), false);
+export function offerDialog(engine: Engine, look: Look, kind: "modules" | "layers" | "layer_updates", names: string[], onDone: (files: string[]) => void) {
+  const isUpdate = kind === "layer_updates";
+  const isLayers = kind !== "modules";
+  const { body, close } = openDialog(t(isUpdate ? "layers.update_title" : isLayers ? "layers.title" : "missing.title"), false);
   const files: string[] = [];
   const button = (text: string, isPrimary: boolean, onclick: () => void) =>
     el("button", { type: "button", class: isPrimary ? "primary" : "", onclick }, text);
   const rows = names.map((name) => {
-    const box = el("input", { type: "checkbox", checked: !isLayers, onchange: () => draw() });
+    const box = el("input", { type: "checkbox", checked: kind !== "layers", onchange: () => draw() });
     const about = el("span", { class: "about" }, t("missing.asking"));
     const fitting = isLayers && el("span", { class: "about" }, layerText(look, name));
     const element = el("li", {}, el("label", { class: "check" }, box, el("strong", {}, name)), fitting, about);
@@ -382,7 +383,7 @@ export function offerDialog(engine: Engine, look: Look, kind: "modules" | "layer
     actions.replaceChildren(again);
     again.focus();
   };
-  body.replaceChildren(el("p", {}, t(isLayers ? "layers.text" : "missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
+  body.replaceChildren(el("p", {}, t(isUpdate ? "layers.update_text" : isLayers ? "layers.text" : "missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
   draw();
   for (const row of rows) void ask(row);
 }

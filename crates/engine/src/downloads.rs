@@ -10,7 +10,7 @@
 
 use std::cmp::Reverse;
 use std::fs;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -272,6 +272,14 @@ impl Source {
         Ok(release)
     }
 
+    /// The only version, if the brand names one.
+    pub fn only(&self) -> Option<Version> {
+        match self {
+            Self::Archive { version, .. } => Some(*version),
+            _ => None,
+        }
+    }
+
     /// Whether the module gets its own updates while the game runs.
     pub fn updates_itself(&self) -> bool {
         matches!(self, Self::FasterMp { .. })
@@ -386,6 +394,34 @@ impl Store<'_> {
         self.versions().first().map(|(version, _)| *version)
     }
 
+    /// The version in the brand, if only older ones were downloaded.
+    pub fn update(&self) -> Option<Version> {
+        let newest = self.newest()?;
+        self.source.only().filter(|only| *only > newest)
+    }
+
+    /// Copies what the newest version has written into the folder of one that is about
+    /// to be downloaded.
+    pub fn carry(&self, version: Version, keep: &[PathBuf]) -> Result<()> {
+        let versions = self.versions();
+        let new = self.folder.join(self.source.label(version));
+        let Some((_, old)) = versions.first().filter(|(_, folder)| *folder != new) else {
+            return Ok(());
+        };
+        // The player has used both already.
+        if versions.iter().any(|(_, folder)| *folder == new) {
+            return Ok(());
+        }
+        for path in keep {
+            let (from, to) = (old.join(path), new.join(path));
+            // Of a download that was cut off. The player may have played since then.
+            remove(&to)
+                .and_then(|()| copy(&from, &to))
+                .with_context(|| format!("cannot copy {}", from.display()))?;
+        }
+        Ok(())
+    }
+
     /// The version for a server, ready to start. `None` if it has to be
     /// downloaded first. `chosen` is the file that the player wants, if the
     /// server takes it.
@@ -471,6 +507,33 @@ impl Store<'_> {
         }
         Ok(folder.join(self.file))
     }
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    let removed = match path.symlink_metadata() {
+        Ok(data) if data.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(error) => Err(error),
+    };
+    removed.or_else(|error| match error.kind() {
+        io::ErrorKind::NotFound => Ok(()),
+        _ => Err(error),
+    })
+}
+
+/// Nothing if there is nothing.
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    } else if from.is_file() {
+        to.parent().map_or(Ok(()), fs::create_dir_all)?;
+        fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 fn first() -> Version {

@@ -145,7 +145,8 @@
             "version": "0.8.1",
             "size": 227701264,
             "sha256": "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724"
-          }
+          },
+          "keep": ["data", "lmb.toml"]
         },
         {
           "name": "LARP",

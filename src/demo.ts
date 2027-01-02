@@ -9,6 +9,7 @@
 //   ?nogame        no game is installed
 //   ?plain         the game needs no compatibility layer and no module
 //   ?layers=none   no compatibility layer is found
+//   ?layers=old    a newer version of a downloaded layer is out
 //   ?nomodule      no multiplayer module is found
 //   ?search        the first start, when the disks are looked through
 //   ?wrongfolder   the module is not in the folder that the player chooses
@@ -21,6 +22,7 @@
 //   ?release       a published launcher and not a trial build
 //   ?server=ID     a site has opened the launcher at this server, =outside or =project
 //                  for one of those, =gone for one that is not in the list
+//   ?outside=400   few servers with a node, and so many more without one
 //   ?play=CODE     starting a game fails with this problem
 import brand from "../brand/brand.json";
 import { art } from "./art";
@@ -185,6 +187,7 @@ export function demo(options: URLSearchParams): Engine {
   let isUpdated = false;
   let isStopped = false;
   const downloaded: Record<string, string> = {};
+  let hasOldLayer = options.get("layers") === "old";
   const downloadedLayers: { program: string; name: string; note: string; is_ready: boolean }[] = [];
   let wasSearched = !options.has("search");
   const after = async <T>(value: T, delay = DELAY): Promise<T> => {
@@ -241,9 +244,13 @@ export function demo(options: URLSearchParams): Engine {
       player.settings = structuredClone(settings);
     },
     servers: () => {
-      // With `outside`, there are few others, so that both are on the first page.
+      // With `outside`, there are few others, so that both can be seen at once.
       const own = options.has("outside") ? SERVERS.filter(({ project }) => project === null).slice(0, 4) : SERVERS;
-      const list: ServerList = { servers: [...own, ...OUTSIDE], projects: PROJECTS, asked: 3, problem: null };
+      const many = Array.from({ length: Number(options.get("outside") ?? 0) }, (_, index) => {
+        const server = OUTSIDE[index % OUTSIDE.length]!;
+        return { ...server, id: id(index + 100, "e"), name: `${server.name} ${index}`, players: Math.max(0, 90 - index) };
+      });
+      const list: ServerList = { servers: [...own, ...OUTSIDE, ...many], projects: PROJECTS, asked: 3, problem: null };
       if (state === "empty") [list.servers, list.projects] = [[], []];
       if (state === "offline") {
         list.servers = SERVERS.filter((server) => server.is_saved).map((server) => ({
@@ -335,6 +342,7 @@ export function demo(options: URLSearchParams): Engine {
         await after(null, 100);
       }
       const program = `C:\\Users\\Alex\\layers\\${name}\\layer.exe`;
+      hasOldLayer = false;
       downloadedLayers.push({ program, name, note: "", is_ready: true });
       return program;
     },
@@ -392,6 +400,7 @@ export function demo(options: URLSearchParams): Engine {
       const installed: Installed = {
         games: hasGame ? games.map((game, index) => ({ ...game, is_chosen: folder ? game.directory === folder : index === 0 })) : [],
         layers: !options.has("plain") ? layers.map((layer) => ({ ...layer, is_chosen: layer.program === chosen })) : [],
+        layer_updates: hasOldLayer ? [{ name: "Other Layer", version: "0.8.1" }] : [],
         clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index), is_downloaded: files(name, index)[0]?.includes("\\modules\\") ?? false })),
         is_complete: wasSearched,
       };
