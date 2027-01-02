@@ -292,6 +292,8 @@ button:disabled {
 .picture {
   flex: none;
   display: grid;
+  /* As large as the place, or a picture would make the row higher. */
+  grid-template: 100% / 100%;
   place-items: center;
   overflow: hidden;
   font-size: 20px;
@@ -308,6 +310,7 @@ button:disabled {
 }
 
 .picture img.logo {
+  padding: 3px;
   object-fit: contain;
 }
 
