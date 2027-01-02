@@ -109,7 +109,7 @@ pub fn read(file: &[u8]) -> Result<Vec<Server>> {
     let file: File = serde_json::from_slice(file).context("this is not a list of servers")?;
     let servers = file.servers.into_iter();
     let servers = servers.filter_map(|server| Server::deserialize(server).ok());
-    let mut places = HashMap::new();
+    let mut places: HashMap<_, usize> = HashMap::new();
     let mut found: Vec<Server> = Vec::new();
     for server in servers.filter(Server::is_sound) {
         match places.entry(server.id()) {
