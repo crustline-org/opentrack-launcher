@@ -101,6 +101,7 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
       project,
       hubs: 3,
       is_outside: false,
+      is_locked: false,
       is_saved: index % 3 === 0 && place === 0,
       played: null,
       ban: null,
@@ -117,13 +118,15 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
 const OUTSIDE: Server[] = (
   [
     ["Порт Юг RP", "app.fastermp", 113, 1000],
-    ["Ocean Mile", "app.vimp", 98, 255],
+    ["Ocean Mile", "app.vimp", 98, 255, "locked"],
     ["Bairro Alto RP", "app.fastermp", 61, 512],
     ["Night Shift", "app.fastermp", 47, 100],
     ["Гонки у моста", "app.vimp", 20, 64],
     ["Capture Point", "app.vimp", 16, 16],
+    ["Quiet Bay", "app.fastermp", 0, 64],
+    ["Пустошь", "app.vimp", 0, 32],
   ] as const
-).map(([name, game, players, max_players], index) => ({
+).map(([name, game, players, max_players, locked], index) => ({
   id: id(index, "e"),
   name,
   game,
@@ -134,6 +137,7 @@ const OUTSIDE: Server[] = (
   hubs: 0,
   is_saved: false,
   is_outside: true,
+  is_locked: locked !== undefined,
   languages: [],
   mode: null,
   summary: null,

@@ -1,6 +1,6 @@
 // The page with the servers: how many people play, the projects and servers as
 // tiles or lines, and what is chosen at the bottom.
-import { best, browse, type Entry, modes, NO_WISHES, room, type View } from "./browse";
+import { best, browse, type Crowd, type Entry, modes, NO_WISHES, room, type View } from "./browse";
 import { chart, peak, spark } from "./chart";
 import type { Context } from "./context";
 import { problemView } from "./dialogs";
@@ -233,6 +233,12 @@ export class ListPage {
       el("option", { value: "" }, t("module.all")),
       ...look.clients.map(({ name, game }) => el("option", { value: game, selected: game === wishes.game }, name)),
     );
+    const crowds = { "": t("crowd.all"), some: t("crowd.some"), none: t("crowd.none") };
+    const crowd = el(
+      "select",
+      { "aria-label": t("players"), onchange: search(() => (wishes.crowd = crowd.value as Crowd)) },
+      ...Object.entries(crowds).map(([value, text]) => el("option", { value, selected: value === wishes.crowd }, text)),
+    );
     // An open list of the system would close.
     if (!this.filters.contains(document.activeElement) || document.activeElement?.tagName !== "SELECT") {
       this.filters.replaceChildren(
@@ -242,6 +248,7 @@ export class ListPage {
             )
           : []),
         ...(look.clients.length > 1 ? [select] : []),
+        crowd,
       );
     }
     this.drawPages(count);
@@ -396,6 +403,7 @@ export class ListPage {
     const queue = server.queue ?? 0;
     if (server.ban) return { text: t("tag.banned"), isBusy: true };
     if (server.fit === "no") return { text: t("tag.does_not_fit"), isBusy: true };
+    if (server.is_locked) return { text: t("locked"), isBusy: true };
     if (server.is_outside && room(server) === "free") return { text: t("outside.entry"), isBusy: false };
     if (server.players === null) return { text: t("not_listed"), isBusy: false };
     if (queue > 0) return { text: t("room.queue", { count: number(queue) }), isBusy: true };
@@ -593,6 +601,7 @@ export class ListPage {
     if (server.fit === "no") return warning([t("fit.no"), ...server.reasons].join(". "));
     if (!player.has_chip) return warning(`${t("chip.missing")}. ${t("chip.missing_text")}`);
     if (missing) return warning(t("client.missing", { name: missing }));
+    if (server.is_locked) return warning(t("locked.text"));
     if (server.is_outside) return { text: t("outside.warning"), isWarning: false };
     const isListed = server.players !== null;
     const text = server.summary ?? entry.summary ?? entry.mode ?? "";
@@ -622,7 +631,7 @@ export class ListPage {
     if (server.is_outside) {
       return [
         button(t("outside.mine"), "outline", () => void this.context.engine.openLink(null)),
-        button(t("join"), "primary", play, !canPlay || isFull),
+        button(t("join"), "primary", play, !canPlay || isFull || server.is_locked),
       ];
     }
     return [button(t(isFull ? "join_queue" : "join"), "primary", play, !canPlay)];

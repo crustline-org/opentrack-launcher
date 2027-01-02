@@ -16,11 +16,15 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::{Ask, List, Word};
 
+/// Where a Hub has the list. Without the question, it leaves out the servers that are empty
+/// or need a password, and the pictures. An older Hub does so always.
+pub const PATH: &str = "outside";
+pub const QUESTION: &[(&str, &str)] = &[("all", "1")];
 /// Comes before what is hashed, so that the number of such a server is never the
 /// ServerID of a real one.
 const PURPOSE: &str = "opentrack outside server v1\n";
 const MAX_FILE: usize = 256 * 1024;
-const MAX_SERVERS: usize = 500;
+const MAX_SERVERS: usize = 1000;
 const MAX_NAME: usize = 64;
 const MAX_PLACES: u64 = 10_000;
 /// For all Hubs together.
@@ -37,6 +41,11 @@ pub struct Server {
     pub name: String,
     pub players: u64,
     pub max_players: u64,
+    /// It lets in only who knows a password.
+    #[serde(default)]
+    pub locked: bool,
+    /// SHA-256 of its picture, which the Hubs have like all others.
+    pub picture: Option<String>,
 }
 
 impl Server {
@@ -47,11 +56,12 @@ impl Server {
 
     /// A stranger wrote all of it, and the address goes into the orders for a game.
     fn is_sound(&self) -> bool {
-        let is_fingerprint = |text: &String| {
+        let is_hash = |text: &String| {
             text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         };
         is_address(&self.address)
-            && self.fingerprint.as_ref().is_none_or(is_fingerprint)
+            && self.fingerprint.as_ref().is_none_or(is_hash)
+            && self.picture.as_ref().is_none_or(is_hash)
             && !self.name.is_empty()
             && self.name.chars().count() <= MAX_NAME
             && self.players <= self.max_players
@@ -170,6 +180,8 @@ mod tests {
             name: "Harbor".into(),
             players: 1,
             max_players: 100,
+            locked: false,
+            picture: None,
         }
     }
 

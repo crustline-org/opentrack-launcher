@@ -10,9 +10,13 @@ export interface Wishes {
   mode: string;
   /** What the servers announce as their game, which stands for the module. */
   game: string;
+  crowd: Crowd;
 }
 
-export const NO_WISHES: Wishes = { view: "servers", search: "", mode: "", game: "" };
+/** Those with players, those without, or both. */
+export type Crowd = "" | "some" | "none";
+
+export const NO_WISHES: Wishes = { view: "servers", search: "", mode: "", game: "", crowd: "" };
 
 /** One line of the list: a project with its servers, or a server on its own. */
 export interface Entry {
@@ -104,7 +108,9 @@ export function browse(entries: Entry[], wishes: Wishes): Entry[] {
     (entry) =>
       [entry, ...entry.servers].some(({ name }) => plain(name).includes(words)) &&
       (!wishes.mode || plain(entry.mode) === plain(wishes.mode)) &&
-      (!wishes.game || entry.game === wishes.game),
+      (!wishes.game || entry.game === wishes.game) &&
+      // A server that no Hub lists at the moment has nobody on it, as far as we know.
+      (!wishes.crowd || (wishes.crowd === "some") === (entry.players ?? 0) > 0),
   );
   return wishes.view === "recent" ? found.sort((a, b) => b.played! - a.played!) : found;
 }

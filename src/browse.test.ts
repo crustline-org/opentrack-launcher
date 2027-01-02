@@ -14,6 +14,7 @@ function server(id: string, rest: Partial<Server> = {}): Server {
     hubs: 1,
     is_saved: false,
     is_outside: false,
+    is_locked: false,
     languages: [],
     mode: null,
     summary: null,
@@ -26,6 +27,14 @@ function server(id: string, rest: Partial<Server> = {}): Server {
     ...rest,
   };
 }
+
+test("servers with and without players", () => {
+  const entries = group([server("busy"), server("empty", { players: 0 }), server("unknown", { players: null })], []);
+  const names = (crowd: "" | "some" | "none") => browse(entries, { ...NO_WISHES, crowd }).map(({ id }) => id);
+  expect(names("")).toEqual(["busy", "empty", "unknown"]);
+  expect(names("some")).toEqual(["busy"]);
+  expect(names("none")).toEqual(["empty", "unknown"]);
+});
 
 const project = (id: string, rest: Partial<Project> = {}): Project => ({
   id,
