@@ -2,7 +2,7 @@
 // everything.
 import type { Engine, Installed, Look } from "./engine";
 
-const NOTHING: Installed = { games: [], layers: [], clients: [], is_complete: false };
+const NOTHING: Installed = { games: [], layers: [], layer_updates: [], clients: [], is_complete: false };
 
 export class Installation {
   found = NOTHING;
@@ -62,6 +62,17 @@ export class Installation {
   toDownload(): string[] {
     if (this.isSearching) return [];
     return this.look.clients.filter(({ name, has_download }) => has_download && !this.files(name).length).map(({ name }) => name);
+  }
+
+  /** The compatibility layers that are not here and that the launcher can download. */
+  layersToDownload(): string[] {
+    if (this.isSearching) return [];
+    const isHere = (name: string) => this.found.layers.some((layer) => layer.name === name && layer.is_ready);
+    return this.look.layers.filter(({ name, has_download }) => has_download && !isHere(name)).map(({ name }) => name);
+  }
+
+  layerUpdate(name: string): string | null {
+    return this.found.layer_updates.find((update) => update.name === name)?.version ?? null;
   }
 
   files(name: string): string[] {

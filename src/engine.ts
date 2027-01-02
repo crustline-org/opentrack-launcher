@@ -18,6 +18,8 @@ export interface Look {
   has_own_servers: boolean;
   asks_for_game: boolean;
   uses_layers: boolean;
+  /** The layers that the brand describes. `clients` names the modules that work with it, or is `null` if all do. */
+  layers: { name: string; note: string; has_download: boolean; clients: string[] | null }[];
   /** The modules that connect the game with servers, and the game of those servers. */
   clients: { name: string; game: string; has_download: boolean }[];
   /** There are charts of how many players there were. */
@@ -58,6 +60,8 @@ export interface Game {
 export interface Installed {
   games: Game[];
   layers: Layer[];
+  /** Newer versions of layers that the launcher has downloaded. */
+  layer_updates: { name: string; version: string }[];
   /** Every module of the brand, and where copies of it are. The first one is used. */
   clients: { name: string; files: string[]; is_downloaded: boolean }[];
   is_complete: boolean;
@@ -141,7 +145,7 @@ export interface ServerList {
 
 export type Stage = "signing_in" | "starting" | "running";
 
-/** A module that the launcher can download. */
+/** A module or a layer that the launcher can download. */
 export interface Offer {
   name: string;
   /** Such as `214` or `6.4.0`. */
@@ -219,6 +223,10 @@ export interface Engine {
   update(server: string | null, client: string | null): Promise<Offer | null>;
   /** Only after the player has agreed. Returns the file that is now there. */
   download(server: string | null, client: string | null, onProgress: (progress: Progress) => void): Promise<string>;
+  /** What `downloadLayer` would bring. */
+  layerOffer(name: string): Promise<Offer>;
+  /** Downloads a compatibility layer and returns its program. */
+  downloadLayer(name: string, onProgress: (progress: Progress) => void): Promise<string>;
   stopDownload(): Promise<void>;
   version(): Promise<Version>;
   /** `null` if this is the newest version, or if the brand has no updates. */
@@ -258,6 +266,8 @@ const real: Engine = {
   update: (server, client) => invoke("update", { server, client }),
   download: (server, client, onProgress) =>
     invoke("download", { server, client, onProgress: new Channel(onProgress) }),
+  layerOffer: (name) => invoke("layer_offer", { name }),
+  downloadLayer: (name, onProgress) => invoke("download_layer", { name, onProgress: new Channel(onProgress) }),
   stopDownload: () => invoke("stop_download"),
   version: () => invoke("version"),
   newLauncher: () => invoke("new_launcher"),

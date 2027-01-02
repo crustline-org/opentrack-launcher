@@ -32,6 +32,10 @@ export interface Context {
   play(goal: Goal): void;
   /** Offers these modules for download. */
   offer(names: string[]): void;
+  /** Shows the compatibility layers that can be downloaded, and the player chooses. */
+  offerLayers(): void;
+  /** Offers newer versions of the layers that the launcher has downloaded. */
+  offerLayerUpdates(): void;
   /** Reads the servers again. */
   refresh(): Promise<void>;
   lookForUpdate(): Promise<void>;
