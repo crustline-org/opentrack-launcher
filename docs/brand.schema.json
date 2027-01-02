@@ -220,6 +220,7 @@
                           }
                         }
                       },
+                      "keep": { "type": "array", "items": { "type": "string" }, "description": "What the layer writes into {home}, such as saved games. A newer version that the launcher downloads gets a copy." },
                       "modules_variable": { "type": "string", "description": "Variable that names the folder with modules, if the layer loads them itself." },
                       "download": {
                         "type": "object",

@@ -9,6 +9,7 @@
 //   ?nogame        no game is installed
 //   ?plain         the game needs no compatibility layer and no module
 //   ?layers=none   no compatibility layer is found
+//   ?layers=old    a newer version of a downloaded layer is out
 //   ?nomodule      no multiplayer module is found
 //   ?search        the first start, when the disks are looked through
 //   ?wrongfolder   the module is not in the folder that the player chooses
@@ -186,6 +187,7 @@ export function demo(options: URLSearchParams): Engine {
   let isUpdated = false;
   let isStopped = false;
   const downloaded: Record<string, string> = {};
+  let hasOldLayer = options.get("layers") === "old";
   const downloadedLayers: { program: string; name: string; note: string; is_ready: boolean }[] = [];
   let wasSearched = !options.has("search");
   const after = async <T>(value: T, delay = DELAY): Promise<T> => {
@@ -340,6 +342,7 @@ export function demo(options: URLSearchParams): Engine {
         await after(null, 100);
       }
       const program = `C:\\Users\\Alex\\layers\\${name}\\layer.exe`;
+      hasOldLayer = false;
       downloadedLayers.push({ program, name, note: "", is_ready: true });
       return program;
     },
@@ -397,6 +400,7 @@ export function demo(options: URLSearchParams): Engine {
       const installed: Installed = {
         games: hasGame ? games.map((game, index) => ({ ...game, is_chosen: folder ? game.directory === folder : index === 0 })) : [],
         layers: !options.has("plain") ? layers.map((layer) => ({ ...layer, is_chosen: layer.program === chosen })) : [],
+        layer_updates: hasOldLayer ? [{ name: "Other Layer", version: "0.8.1" }] : [],
         clients: options.has("plain") ? [] : GAMES.map(({ name }, index) => ({ name, files: files(name, index), is_downloaded: files(name, index)[0]?.includes("\\modules\\") ?? false })),
         is_complete: wasSearched,
       };

@@ -65,6 +65,7 @@ export class ModulesPage {
     const copies = installation.found.layers.filter((layer) => layer.name === name && layer.is_ready);
     const isUsed = copies.some(({ is_chosen }) => is_chosen);
     const [first] = copies;
+    const newer = installation.layerUpdate(name);
     const canDownload = installation.layersToDownload().includes(name);
     const state = isUsed
       ? t("layer.used")
@@ -75,8 +76,9 @@ export class ModulesPage {
     return line(
       isUsed ? "good" : "open",
       name,
-      [state, layerText(look, name)].filter(Boolean).join(" · "),
+      [state, newer && t("layer.newer", { version: newer }), layerText(look, name)].filter(Boolean).join(" · "),
       ...(first && !isUsed ? [button(t("layer.use"), () => void this.context.change({ layer: first.program }))] : []),
+      ...(newer ? [button(t("update"), () => this.context.offerLayerUpdates())] : []),
       ...(canDownload ? [button(t("download"), () => this.context.offerLayers())] : []),
     );
   }

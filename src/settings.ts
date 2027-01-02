@@ -194,8 +194,9 @@ export class SettingsPage {
     };
     const button = el("button", { type: "button", onclick: () => void add() }, t("settings.add"));
     const more = el("button", { type: "button", onclick: () => this.context.offerLayers() }, t("download"));
+    const renew = el("button", { type: "button", onclick: () => this.context.offerLayerUpdates() }, t("update"));
     const hint = t(look.layers.some(({ has_download }) => has_download) ? "settings.layer_hint_download" : "settings.layer_hint");
-    const row = this.row(t("layer"), hint, field, button, installation.layersToDownload().length > 0 && more);
+    const row = this.row(t("layer"), hint, field, button, installation.layersToDownload().length > 0 && more, installation.found.layer_updates.length > 0 && renew);
     field.addEventListener("change", () => void this.save(row, { layer: field.value || null }));
     return row;
   }

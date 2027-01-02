@@ -155,6 +155,8 @@ For each layer:
 
 `download` of a layer is an [archive](#a-download), for a layer that is `unpacked`. `program` and `with` then name files in it, without the folder around everything. The launcher shows all layers with a download in a list, and the player chooses. It does so once at the start if there is no layer, and later on the page with the modules and in the settings. Each version lies in a folder of its own beside the player's settings, and a layer that the player has installed is never changed.
 
+A newer version of a layer comes to the players with a release of your launcher that names it, so they only get versions that you have tried. The launcher then offers it to those who have downloaded an older one, once at the start and later in the same places. List in `keep` what the layer writes into its own folder, such as `["data", "settings.toml"]`: the new version gets a copy, and the old one stays as it is.
+
 ### A starter
 
 A starter is a program of yours that starts the layer, shows the servers inside the game and signs the player in by itself. The launcher then also offers to open the game without a server.
