@@ -1,4 +1,4 @@
-//! Downloads every module that the brand in `brand` offers, as for a player who
+//! Downloads every layer and module that the brand in `brand` offers, as for a player who
 //! has none, and looks whether the launcher would use it.
 //!
 //! `cargo run -p opentrack-launcher-engine --example downloads`
@@ -13,6 +13,22 @@ use sha2::{Digest, Sha256};
 async fn main() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let engine = Engine::open(Path::new("brand"), directory.path(), directory.path())?;
+    let layers = engine.look().layers.iter();
+    for layer in layers.filter(|layer| layer.has_download) {
+        let offer = engine.layer_offer(&layer.name).await?;
+        println!(
+            "{} {} from {}, {:?} bytes",
+            offer.name, offer.version, offer.site, offer.size
+        );
+        let program = engine.download_layer(&layer.name, |_| {}).await?;
+        let installed = engine.installed(false).await?.layers;
+        let found = installed.iter().find(|other| other.program == program);
+        ensure!(
+            found.is_some_and(|found| found.name == layer.name && found.is_ready),
+            "the launcher does not find the layer"
+        );
+        println!("downloaded and checked: {}", program.display());
+    }
     let clients = engine.look().clients.iter();
     for client in clients.filter(|client| client.has_download) {
         let name = Some(client.name.as_str());

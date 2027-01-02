@@ -51,6 +51,8 @@ use crate::starter::{self, Wish};
 #[cfg(not(windows))]
 mod in_file;
 
+/// The layers that were downloaded, in the folder of the player.
+const LAYERS: &str = "layers";
 /// The newest list of approved servers, in the folder of the player.
 const APPROVED: &str = "approved.json";
 /// How many Hubs are asked, as in the terminal program.
@@ -452,10 +454,7 @@ impl Engine {
 
     async fn search(&self) -> Result<()> {
         let wanted = self.brand.game.wanted();
-        let presets = match &self.brand.game.start {
-            Start::Layer { layers, .. } => layers.clone(),
-            _ => Vec::new(),
-        };
+        let presets = self.brand.game.start.layers().to_vec();
         let clients = self.brand.game.start.clients().to_vec();
         let near = self.near(&presets, &clients);
         let work = move || {
@@ -645,7 +644,7 @@ impl Engine {
         let (client, source) = self.downloadable(server, client).await?;
         let release = source.find(self.needed(server, client).await).await;
         let release = release.map_err(failed)?;
-        Ok(offer(client, source, &release).await)
+        Ok(offer(&client.name, source, &release).await)
     }
 
     /// A newer version of a module that the launcher has downloaded before and
@@ -665,7 +664,7 @@ impl Engine {
             (Some(release.version) > store.newest()).then_some(release)
         };
         let release = timeout(UPDATE_PATIENCE, look).await.ok()??;
-        Some(offer(client, source, &release).await)
+        Some(offer(&client.name, source, &release).await)
     }
 
     /// Downloads the module for this server from the site of its authors. Only
@@ -756,9 +755,63 @@ impl Engine {
     /// Those that were found and those that the player has added.
     fn layer_programs(&self, settings: &Settings) -> Vec<PathBuf> {
         let mut programs = History::read(&self.history_path()).layers;
-        programs.retain(|program| program.is_file());
+        // The search comes across the downloads as well, whole or not.
+        programs
+            .retain(|program| program.is_file() && !program.starts_with(self.data.join(LAYERS)));
+        let presets = self.brand.game.start.layers().iter();
+        programs.extend(
+            presets
+                .filter_map(|preset| Some(self.layer_store(preset)?.files()))
+                .flatten(),
+        );
         programs.extend(settings.added_layers.iter().cloned());
         programs
+    }
+
+    /// The versions of a layer that the launcher has downloaded. `None` if it
+    /// cannot.
+    fn layer_store<'a>(&self, preset: &'a Preset) -> Option<Store<'a>> {
+        let source = preset.download.as_ref()?;
+        let folder = preset.program.components().next()?;
+        Some(Store {
+            folder: self.data.join(LAYERS).join(folder),
+            source,
+            file: preset.inner_path(),
+            with: preset.with.as_slice(),
+        })
+    }
+
+    /// The layer with this name that the launcher can download.
+    fn downloadable_layer(&self, name: &str) -> Result<(&Preset, Store<'_>)> {
+        let mut presets = self.brand.game.start.layers().iter();
+        let found = presets.find_map(|preset| {
+            let store = self.layer_store(preset).filter(|_| preset.name == name)?;
+            Some((preset, store))
+        });
+        found.ok_or_else(|| Problem::new(Code::LayerMissing, name))
+    }
+
+    /// What [`Self::download_layer`] would bring.
+    pub async fn layer_offer(&self, name: &str) -> Result<Offer> {
+        let (preset, store) = self.downloadable_layer(name)?;
+        let release = store.source.find(Needed::default()).await.map_err(failed)?;
+        Ok(offer(&preset.name, store.source, &release).await)
+    }
+
+    /// Downloads a layer from the site of its authors. Only after the player
+    /// has agreed. Returns its program.
+    pub async fn download_layer(
+        &self,
+        name: &str,
+        on_progress: impl Fn(Progress),
+    ) -> Result<PathBuf> {
+        // A game that runs may use the files.
+        let _game = self.game.try_lock().map_err(|_| Code::Busy)?;
+        self.is_stopped.store(false, Ordering::Relaxed);
+        let (_, store) = self.downloadable_layer(name)?;
+        let release = store.source.find(Needed::default()).await.map_err(failed)?;
+        let put = store.put(&release, &self.is_stopped, on_progress);
+        put.await.map_err(failed)
     }
 
     /// The servers from the Hubs and those that the player has joined.
@@ -1190,9 +1243,9 @@ fn ask_hub(
     })
 }
 
-async fn offer(client: &Client, source: &Source, release: &Release) -> Offer {
+async fn offer(name: &str, source: &Source, release: &Release) -> Offer {
     Offer {
-        name: client.name.clone(),
+        name: name.into(),
         version: source.label(release.version),
         site: source.site().into(),
         size: release.size().await,

@@ -173,7 +173,7 @@ export class SettingsPage {
   }
 
   private layer(): HTMLElement {
-    const { engine, installation, player } = this.context;
+    const { engine, installation, look, player } = this.context;
     const { layers } = installation.found;
     const text = ({ name, note, is_ready }: Layer) =>
       [name, note, !is_ready && t("settings.layer_gone")].filter(Boolean).join(" · ");
@@ -193,7 +193,9 @@ export class SettingsPage {
       await this.save(row, { layer: program, added_layers: isKnown ? added_layers : [...added_layers, program] });
     };
     const button = el("button", { type: "button", onclick: () => void add() }, t("settings.add"));
-    const row = this.row(t("layer"), t("settings.layer_hint"), field, button);
+    const more = el("button", { type: "button", onclick: () => this.context.offerLayers() }, t("download"));
+    const hint = t(look.layers.some(({ has_download }) => has_download) ? "settings.layer_hint_download" : "settings.layer_hint");
+    const row = this.row(t("layer"), hint, field, button, installation.layersToDownload().length > 0 && more);
     field.addEventListener("change", () => void this.save(row, { layer: field.value || null }));
     return row;
   }

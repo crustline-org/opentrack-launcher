@@ -204,18 +204,33 @@ class Launcher implements Context {
     if (this.newer.update) launcherDialog(this.engine, this.newer.update);
   }
 
-  /** Once for each module, as soon as the disks were looked through. */
+  /** Once for each layer and module, as soon as the disks were looked through. */
   private offerMissing() {
     const { offered } = this.player.settings;
+    const layers = this.installation.layersToDownload();
+    // Without any layer, no game starts.
+    if (this.installation.layer === null && !layers.every((name) => offered.includes(name)) && !document.querySelector(".overlay")) {
+      return this.offerLayers();
+    }
     const names = this.installation.toDownload();
     if (names.every((name) => offered.includes(name)) || document.querySelector(".overlay")) return;
     this.offer(names);
   }
 
   offer(names: string[]) {
-    offerDialog(this.engine, names, () => {
+    offerDialog(this.engine, this.look, "modules", names, () => {
       const { offered } = this.player.settings;
       void this.change({ offered: [...new Set([...offered, ...names])] });
+    });
+  }
+
+  offerLayers() {
+    const names = this.installation.layersToDownload();
+    offerDialog(this.engine, this.look, "layers", names, ([program]) => {
+      const { offered } = this.player.settings;
+      // A layer that works stays the chosen one.
+      const choice = program !== undefined && this.installation.layer === null ? { layer: program } : {};
+      void this.change({ offered: [...new Set([...offered, ...names])], ...choice });
     });
   }
 

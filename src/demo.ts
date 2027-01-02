@@ -185,6 +185,7 @@ export function demo(options: URLSearchParams): Engine {
   let isUpdated = false;
   let isStopped = false;
   const downloaded: Record<string, string> = {};
+  const downloadedLayers: { program: string; name: string; note: string; is_ready: boolean }[] = [];
   let wasSearched = !options.has("search");
   const after = async <T>(value: T, delay = DELAY): Promise<T> => {
     await new Promise((resolve) => setTimeout(resolve, delay));
@@ -207,6 +208,13 @@ export function demo(options: URLSearchParams): Engine {
         has_own_servers: false,
         asks_for_game: true,
         uses_layers: !options.has("plain"),
+        layers: options.has("plain")
+          ? []
+          : [
+              { name: "Example Layer", note: "NVIDIA", has_download: false, clients: null },
+              { name: "Other Layer", note: "", has_download: true, clients: ["Sawgrass"] },
+              { name: "Third Layer", note: "", has_download: true, clients: ["Sawgrass"] },
+            ],
         clients: options.has("plain") ? [] : GAMES.map((client) => ({ name: client.name, game: client.game, has_download: "download" in client })),
         has_history: !options.has("plain"),
         starts_alone: !options.has("plain"),
@@ -315,6 +323,21 @@ export function demo(options: URLSearchParams): Engine {
       if (client) downloaded[client] = file;
       return file;
     },
+    layerOffer: (name) => after({ name, version: "0.8.1", site: "example.org", size: 227_701_264, is_signed: false }),
+    downloadLayer: async (name, onProgress) => {
+      const total = 227_701_264;
+      isStopped = false;
+      for (let part = 0; part <= 20; part++) {
+        if (isStopped || (part > 10 && options.get("download") === "fails")) {
+          throw { code: "download_failed", detail: "the connection was closed" } satisfies Problem;
+        }
+        onProgress({ done: (total * part) / 20, total });
+        await after(null, 100);
+      }
+      const program = `C:\\Users\\Alex\\layers\\${name}\\layer.exe`;
+      downloadedLayers.push({ program, name, note: "", is_ready: true });
+      return program;
+    },
     stopDownload: async () => {
       isStopped = true;
     },
@@ -355,7 +378,7 @@ export function demo(options: URLSearchParams): Engine {
         note: "",
         is_ready: false,
       }));
-      const layers = options.get("layers") === "none" ? added : [...found, ...added];
+      const layers = options.get("layers") === "none" ? [...downloadedLayers, ...added] : [...found, ...downloadedLayers, ...added];
       const chosen = player.settings.layer ?? layers[0]?.program;
       const chosenFile = (name: string) => player.settings.clients[name] ?? null;
       const files = (name: string, index: number) => {

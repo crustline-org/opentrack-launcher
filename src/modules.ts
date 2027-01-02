@@ -3,7 +3,8 @@ import type { Context } from "./context";
 import { el } from "./dom";
 import { icon } from "./icons";
 import { folder } from "./installed";
-import { chipLines, gameLines } from "./needs";
+import { layerText } from "./dialogs";
+import { chipLines, gameLines, line } from "./needs";
 import { number, t } from "./texts";
 
 export class ModulesPage {
@@ -52,8 +53,31 @@ export class ModulesPage {
       ),
       el("div", { class: isSearching ? "rail busy" : "rail", "aria-hidden": "true" }),
       el("div", { class: "modules" }, ...look.clients.map(({ name, game }) => this.card(name, game))),
+      ...(look.layers.length > 0 ? [el("h2", {}, t("layers")), el("ul", { class: "card checks" }, ...look.layers.map(({ name }) => this.layer(name)))] : []),
       el("h2", {}, t("modules.needs")),
       el("ul", { class: "card checks" }, ...gameLines(look, installation, toSettings), ...chipLines(player)),
+    );
+  }
+
+  /** One compatibility layer, with what the player can do about it. */
+  private layer(name: string): HTMLElement {
+    const { look, installation } = this.context;
+    const copies = installation.found.layers.filter((layer) => layer.name === name && layer.is_ready);
+    const isUsed = copies.some(({ is_chosen }) => is_chosen);
+    const [first] = copies;
+    const canDownload = installation.layersToDownload().includes(name);
+    const state = isUsed
+      ? t("layer.used")
+      : first
+        ? t("module.ready")
+        : t(installation.isSearching ? "searching" : canDownload ? "layer.can_download" : "layer.by_hand");
+    const button = (text: string, onclick: () => void) => el("button", { type: "button", onclick }, text);
+    return line(
+      isUsed ? "good" : "open",
+      name,
+      [state, layerText(look, name)].filter(Boolean).join(" · "),
+      ...(first && !isUsed ? [button(t("layer.use"), () => void this.context.change({ layer: first.program }))] : []),
+      ...(canDownload ? [button(t("download"), () => this.context.offerLayers())] : []),
     );
   }
 

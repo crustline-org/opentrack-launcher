@@ -1,11 +1,19 @@
 import { el } from "./dom";
-import type { Engine, NewLauncher, Offer, Player, Progress, Problem, Stage } from "./engine";
+import type { Engine, Look, NewLauncher, Offer, Player, Progress, Problem, Stage } from "./engine";
 import { toProblem } from "./engine";
 import { loader } from "./loader";
 import { describe, megabytes, t } from "./texts";
 
 /** Problems whose detail is meant for the player and not only for experts. */
 const EXPLAINED = new Set(["refused", "does_not_fit", "client_missing", "layer_unfit"]);
+
+/** What the brand says about a layer, and which modules work with it. */
+export function layerText(look: Look, name: string): string {
+  const layer = look.layers.find((layer) => layer.name === name);
+  if (!layer || look.clients.length === 0) return layer?.note ?? "";
+  const fitting = layer.clients === null ? t("layer.fits_all") : t("layer.fits", { names: layer.clients.join(", ") });
+  return [layer.note, fitting].filter(Boolean).join(" · ");
+}
 
 /** Where the player can do something about a problem. */
 const FIXES: Record<string, "modules" | "settings"> = {
@@ -292,15 +300,21 @@ export function playDialog(engine: Engine, goal: Goal, onPlayed: () => void, onF
   void start();
 }
 
-/** Offers modules that are missing, and downloads those that the player wants. */
-export function offerDialog(engine: Engine, names: string[], onDone: () => void) {
-  const { body, close } = openDialog(t("missing.title"), false);
+/**
+ * Offers modules or layers that are missing, and downloads those that the player
+ * wants. `onDone` gets the files that are now there.
+ */
+export function offerDialog(engine: Engine, look: Look, kind: "modules" | "layers", names: string[], onDone: (files: string[]) => void) {
+  const isLayers = kind === "layers";
+  const { body, close } = openDialog(t(isLayers ? "layers.title" : "missing.title"), false);
+  const files: string[] = [];
   const button = (text: string, isPrimary: boolean, onclick: () => void) =>
     el("button", { type: "button", class: isPrimary ? "primary" : "", onclick }, text);
   const rows = names.map((name) => {
-    const box = el("input", { type: "checkbox", checked: true, onchange: () => draw() });
+    const box = el("input", { type: "checkbox", checked: !isLayers, onchange: () => draw() });
     const about = el("span", { class: "about" }, t("missing.asking"));
-    const element = el("li", {}, el("label", { class: "check" }, box, el("strong", {}, name)), about);
+    const fitting = isLayers && el("span", { class: "about" }, layerText(look, name));
+    const element = el("li", {}, el("label", { class: "check" }, box, el("strong", {}, name)), fitting, about);
     return { name, box, about, element, offer: null as Offer | null };
   });
   const actions = el("div", { class: "actions" });
@@ -309,7 +323,7 @@ export function offerDialog(engine: Engine, names: string[], onDone: () => void)
   const finish = () => {
     isStopped = true;
     close();
-    onDone();
+    onDone(files);
   };
   const draw = () => {
     const size = wanted().reduce((sum, { offer }) => sum + (offer!.size ?? 0), 0);
@@ -320,10 +334,10 @@ export function offerDialog(engine: Engine, names: string[], onDone: () => void)
   };
   const ask = async (row: (typeof rows)[number]) => {
     try {
-      const offer = await engine.offer(null, row.name);
+      const offer = await (isLayers ? engine.layerOffer(row.name) : engine.offer(null, row.name));
       row.offer = offer;
       const size = offer.size === null ? [] : [t("missing.size", { size: megabytes(offer.size) })];
-      row.about.textContent = [offer.version, offer.site, ...size, ...(offer.is_signed ? [] : [t("missing.unsigned")])].join(" · ");
+      row.about.textContent = [offer.version, offer.site, ...size, ...(offer.is_signed ? [] : [t(isLayers ? "layers.unsigned" : "missing.unsigned")])].join(" · ");
     } catch (error) {
       row.about.textContent = describe(toProblem(error).code);
       row.box.checked = false;
@@ -353,7 +367,7 @@ export function offerDialog(engine: Engine, names: string[], onDone: () => void)
       show({ done: 0, total: offer!.size });
       about.replaceChildren(bar, amount);
       try {
-        await engine.download(null, name, show);
+        files.push(await (isLayers ? engine.downloadLayer(name, show) : engine.download(null, name, show)));
         if (isStopped) return;
         about.textContent = t("module.ready");
       } catch (error) {
@@ -368,7 +382,7 @@ export function offerDialog(engine: Engine, names: string[], onDone: () => void)
     actions.replaceChildren(again);
     again.focus();
   };
-  body.replaceChildren(el("p", {}, t("missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
+  body.replaceChildren(el("p", {}, t(isLayers ? "layers.text" : "missing.text")), el("ul", { class: "offers" }, ...rows.map(({ element }) => element)), actions);
   draw();
   for (const row of rows) void ask(row);
 }

@@ -220,7 +220,20 @@
                           }
                         }
                       },
-                      "modules_variable": { "type": "string", "description": "Variable that names the folder with modules, if the layer loads them itself." }
+                      "modules_variable": { "type": "string", "description": "Variable that names the folder with modules, if the layer loads them itself." },
+                      "download": {
+                        "type": "object",
+                        "description": "Where the launcher gets it if the player agrees. Only for a layer that is unpacked.",
+                        "required": ["kind", "from", "version", "size", "sha256"],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": { "const": "archive" },
+                          "from": { "type": "string", "format": "uri", "pattern": "^https://", "description": "The ZIP file." },
+                          "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+                          "size": { "type": "integer", "minimum": 1 },
+                          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+                        }
+                      }
                     }
                   }
                 }

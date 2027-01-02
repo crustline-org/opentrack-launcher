@@ -265,6 +265,37 @@ impl Start {
         self.starter().map_or(&[], |starter| &starter.clients)
     }
 
+    /// The layers that the brand describes.
+    pub fn layers(&self) -> &[Preset] {
+        match self {
+            Self::Layer { layers, .. } => layers,
+            _ => &[],
+        }
+    }
+
+    fn shown_layers(&self) -> Vec<ShownLayer> {
+        let mut shown: Vec<ShownLayer> = Vec::new();
+        for layer in self.layers() {
+            // The same layer can lie in folders of different kinds.
+            if let Some(known) = shown.iter_mut().find(|known| known.name == layer.name) {
+                known.has_download |= layer.download.is_some();
+                continue;
+            }
+            let fitting = self.clients().iter();
+            let fitting = fitting.filter(|client| client.is_loaded_by_starter);
+            let fitting: Vec<_> = fitting.map(|client| client.name.clone()).collect();
+            let takes_all =
+                layer.modules_variable.is_some() || fitting.len() == self.clients().len();
+            shown.push(ShownLayer {
+                name: layer.name.clone(),
+                note: layer.note.clone(),
+                has_download: layer.download.is_some(),
+                clients: (!takes_all).then_some(fitting),
+            });
+        }
+        shown
+    }
+
     /// Whether some module needs a layer that loads modules itself.
     pub fn wants_modules(&self) -> bool {
         let mut clients = self.clients().iter();
@@ -328,6 +359,8 @@ pub struct Look {
     /// The player has to say where the game is, or can do so.
     pub asks_for_game: bool,
     pub uses_layers: bool,
+    /// The layers that the brand describes, each name once.
+    pub layers: Vec<ShownLayer>,
     /// The modules that connect the game with servers.
     pub clients: Vec<ShownClient>,
     /// There are charts of the players.
@@ -351,6 +384,16 @@ pub struct ShownClient {
     pub game: String,
     /// The launcher offers to download it.
     pub has_download: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShownLayer {
+    pub name: String,
+    pub note: String,
+    /// The launcher offers to download it.
+    pub has_download: bool,
+    /// The modules that work with it. `None` if all of them do.
+    pub clients: Option<Vec<String>>,
 }
 
 impl Brand {
@@ -506,6 +549,25 @@ impl Brand {
                         "the program of the layer {:?} names no folder",
                         layer.name
                     );
+                    if let Some(download) = &layer.download {
+                        download.check()?;
+                        // The folder of the program names the one with the
+                        // downloads, and only an archive can have any files.
+                        ensure!(
+                            layer.unpacked && download.files().is_none(),
+                            "the layer {:?} cannot have this download",
+                            layer.name
+                        );
+                        let folder = layer.program.components().next();
+                        let same = |other: &&Preset| {
+                            other.download.is_some() && other.program.components().next() == folder
+                        };
+                        ensure!(
+                            layers.iter().filter(same).count() == 1,
+                            "the layer {:?} shares its folder with another download",
+                            layer.name
+                        );
+                    }
                 }
             }
         }
@@ -553,6 +615,7 @@ impl Brand {
             has_own_servers: !self.servers.is_empty() || self.approved.is_some(),
             asks_for_game: self.game.wanted().is_some(),
             uses_layers: matches!(self.game.start, Start::Layer { .. }),
+            layers: self.game.start.shown_layers(),
             clients: clients.collect(),
             has_history: self.history.is_some(),
             starts_alone: starter.is_some(),

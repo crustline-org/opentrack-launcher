@@ -137,6 +137,13 @@
             "VISE_XINPUT_NO_BOOTSTRAP": "1",
             "VISE_DISABLE_BOOTSTRAP": "1",
             "LARP_DATA_DIR": "{home}/data"
+          },
+          "download": {
+            "kind": "archive",
+            "from": "https://github.com/larp-more-better/larp-more-better/releases/download/v0.8.1/LarpMoreBetter-0.8.1.zip",
+            "version": "0.8.1",
+            "size": 227701264,
+            "sha256": "4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724"
           }
         },
         {

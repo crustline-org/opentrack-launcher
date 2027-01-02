@@ -64,6 +64,13 @@ export class Installation {
     return this.look.clients.filter(({ name, has_download }) => has_download && !this.files(name).length).map(({ name }) => name);
   }
 
+  /** The compatibility layers that are not here and that the launcher can download. */
+  layersToDownload(): string[] {
+    if (this.isSearching) return [];
+    const isHere = (name: string) => this.found.layers.some((layer) => layer.name === name && layer.is_ready);
+    return this.look.layers.filter(({ name, has_download }) => has_download && !isHere(name)).map(({ name }) => name);
+  }
+
   files(name: string): string[] {
     return this.found.clients.find((client) => client.name === name)?.files ?? [];
   }
