@@ -31,7 +31,7 @@ Editors that know JSON Schema check the file while you type. If something is wro
 | `servers` | ServerIDs in the order in which players see them |
 | `approved` | Instead of `servers`, [a list that you sign](#a-list-that-you-can-change) |
 | `outside` | `{"owners": "https://…"}` shows [servers without a node](#servers-without-a-node) |
-| `history` | `https://` address of a collector that publishes how many players there were. Without it, there are no charts |
+| `history` | `https://` address below which `history/<game>.json` tells how many players there were, as [the panel of OpenTrack](https://github.com/crustline-org/crustline-browser/blob/main/panel/README.md#how-many-players-there-were) does. Without it, there are no charts |
 | `updates` | See [below](#updates). Without it, players install new versions themselves |
 | `game` | See [below](#the-game) |
 | `allow_networks` | For tests in a local network, such as `["192.168.1.0/24"]` |

@@ -14,7 +14,7 @@ const DAY_MS = 86_400_000;
 export const peak = ({ players }: Series) => Math.max(0, ...players.map((count) => count ?? 0));
 
 /** Paths of the parts where something was measured. */
-function lines({ players }: Series, top: number): string {
+function lines({ players }: Series, top: number, kind = ""): string {
   const x = (index: number) => ((index / Math.max(1, players.length - 1)) * WIDTH).toFixed(1);
   const y = (count: number) => (HEIGHT - (count / top) * (HEIGHT - TOP)).toFixed(1);
   let [markup, start] = ["", -1];
@@ -26,14 +26,17 @@ function lines({ players }: Series, top: number): string {
     // A single point has no length and would not be seen.
     if (points.length === 1) points.push(points[0]!);
     const path = `M${points.join("L")}`;
-    markup += `<path class="area" d="${path}L${x(index - 1)} ${HEIGHT}L${x(start)} ${HEIGHT}Z"/><path class="line" d="${path}"/>`;
+    markup += `<path class="area${kind}" d="${path}L${x(index - 1)} ${HEIGHT}L${x(start)} ${HEIGHT}Z"/><path class="line${kind}" d="${path}"/>`;
     start = -1;
   }
   return markup;
 }
 
-function picture(series: Series, label: string): SVGSVGElement {
-  const chart = svg(`0 0 ${WIDTH} ${HEIGHT}`, lines(series, Math.max(1, peak(series))), "chart");
+function picture(series: Series, label: string, part: Series | null = null): SVGSVGElement {
+  // Both lines have one scale, so that the part looks as small as it is.
+  const top = Math.max(1, peak(series));
+  const drawn = lines(series, top) + (part ? lines(part, top, " part") : "");
+  const chart = svg(`0 0 ${WIDTH} ${HEIGHT}`, drawn, "chart");
   chart.setAttribute("preserveAspectRatio", "none");
   chart.removeAttribute("aria-hidden");
   chart.setAttribute("role", "img");
@@ -44,8 +47,14 @@ function picture(series: Series, label: string): SVGSVGElement {
 /** Only the line, for the small one below the list. */
 export const spark = (series: Series) => picture(series, t("history.day"));
 
+/** Some of the players in a chart, with a line of their own. */
+export interface Part {
+  name: string;
+  series: Series;
+}
+
 /** With times below it. Tells the numbers under the pointer through `onPoint`. */
-export function chart(series: Series, onPoint: (text: string | null) => void): HTMLElement {
+export function chart(series: Series, part: Part | null, onPoint: (text: string | null) => void): HTMLElement {
   const { from, step, players } = series;
   const { lang } = document.documentElement;
   const span = step * players.length;
@@ -64,7 +73,7 @@ export function chart(series: Series, onPoint: (text: string | null) => void): H
     return el("span", {}, name(from + place * span));
   });
   const guide = el("span", { class: "guide", hidden: true });
-  const area = el("div", { class: "area" }, picture(series, t(isLong ? "history.week" : "history.day")), guide);
+  const area = el("div", { class: "area" }, picture(series, t(isLong ? "history.week" : "history.day"), part?.series), guide);
   area.addEventListener("pointermove", (event) => {
     const { left, width } = area.getBoundingClientRect();
     const place = Math.min(1, Math.max(0, (event.clientX - left) / width));
@@ -72,7 +81,9 @@ export function chart(series: Series, onPoint: (text: string | null) => void): H
     const count = players[index] ?? null;
     guide.hidden = false;
     guide.style.left = `${(index / Math.max(1, players.length - 1)) * 100}%`;
-    onPoint(`${tell(from + index * step)}: ${count === null ? t("history.none") : number(count)}`);
+    const own = part?.series.players[index] ?? null;
+    const more = part && own !== null ? ` · ${part.name}: ${number(own)}` : "";
+    onPoint(`${tell(from + index * step)}: ${count === null ? t("history.none") : number(count)}${more}`);
   });
   area.addEventListener("pointerleave", () => {
     guide.hidden = true;

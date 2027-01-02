@@ -182,19 +182,21 @@ export class ListPage {
     const { totals } = this;
     const { lang } = document.documentElement;
     const { look } = this.context;
-    // Those that are not connected are not ours to count.
-    const entries = this.entries.filter(({ isOutside }) => !isOutside);
-    const online = entries.reduce((sum, { players }) => sum + (players ?? 0), 0);
+    const { entries } = this;
+    const sum = (some: Entry[]) => some.reduce((sum, { players }) => sum + (players ?? 0), 0);
+    const connected = entries.filter(({ isOutside }) => !isOutside);
+    const hasOthers = connected.length < entries.length;
     const listed = entries.flatMap(({ servers }) => servers).filter(({ players }) => players !== null).length;
     const fact = (name: string, count: number) => el("span", {}, name, " ", el("strong", {}, number(count)));
     const numbers = el(
       "div",
       { class: "online" },
       el("h1", {}, t("online")),
-      el("strong", { class: "total" }, this.context.list ? number(online) : "–"),
+      el("strong", { class: "total" }, this.context.list ? number(sum(entries)) : "–"),
       el(
         "div",
         { class: "facts" },
+        ...(hasOthers ? [el("span", { class: "part" }, look.name, " ", el("strong", {}, number(sum(connected))))] : []),
         fact(t("projects"), entries.filter(({ isProject }) => isProject).length),
         fact(t("view.servers"), listed),
       ),
@@ -208,6 +210,9 @@ export class ListPage {
 
   private history(totals: Totals): HTMLElement {
     const series = this.isWeek ? totals.week : totals.day;
+    const connected = this.isWeek ? totals.connected?.week : totals.connected?.day;
+    const hasOthers = this.entries.some(({ isOutside }) => isOutside);
+    const part = connected && hasOthers ? { name: this.context.look.name, series: connected } : null;
     const text = t("peak", { count: number(peak(series)) });
     const told = el("span", { class: "told" }, text);
     const choose = (isWeek: boolean) => () => {
@@ -224,7 +229,7 @@ export class ListPage {
         this.chip(t("day"), !this.isWeek, choose(false)),
         this.chip(t("week"), this.isWeek, choose(true)),
       ),
-      chart(series, (point) => {
+      chart(series, part, (point) => {
         told.textContent = point ?? text;
       }),
     );

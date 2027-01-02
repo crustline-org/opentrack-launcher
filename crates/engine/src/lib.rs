@@ -24,7 +24,7 @@ mod site;
 mod starter;
 mod text;
 
-pub use charts::{Series, Totals};
+pub use charts::{Series, Span, Totals};
 pub use downloads::{Offer, Progress};
 pub use engine::{Engine, Installed, InstalledClient, Player, PlayerState, ShownGame};
 pub use layers::Shown as Layer;
