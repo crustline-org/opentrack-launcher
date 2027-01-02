@@ -46,7 +46,8 @@ pub struct Project {
 
 /// `name`, `players`, `max_players`, `queue`, `languages`, `mode` and the text of a ban
 /// are the word of the server, unless the owner of the launcher has signed another one.
-/// The picture is shown only if the owner has approved it.
+/// The picture is shown only if the owner has approved it, or if the server runs no node:
+/// then it is the one of the official list, as its name is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Server {
     pub id: String,
@@ -68,6 +69,8 @@ pub struct Server {
     /// It runs no node, so the player enters without a sign-in. Its name and its players
     /// come from the official list of its multiplayer.
     pub is_outside: bool,
+    /// It lets in only who knows a password, for which neither we nor the game ask.
+    pub is_locked: bool,
     /// Codes such as `en`.
     pub languages: Vec<String>,
     /// How it is played, such as `Roleplay`.
@@ -276,10 +279,11 @@ pub fn outside(
             hubs: 0,
             is_saved: false,
             is_outside: true,
+            is_locked: server.locked,
             languages: Vec::new(),
             mode: None,
             summary: None,
-            picture: None,
+            picture: server.picture.clone(),
             is_favourite: false,
             played: None,
             ban: None,
@@ -354,6 +358,7 @@ fn saved_server(id: SubjectId, announcement: &Announcement, setup: &Setup) -> Se
         hubs: 0,
         is_saved: true,
         is_outside: false,
+        is_locked: false,
         languages: about.languages.clone(),
         mode: about.mode.as_deref().map(clean),
         summary: about.summary.as_deref().map(clean),
@@ -426,6 +431,7 @@ mod tests {
             hubs: 0,
             is_saved: false,
             is_outside: false,
+            is_locked: false,
             languages: Vec::new(),
             mode: None,
             summary: None,

@@ -87,6 +87,8 @@ export interface Server {
   is_saved: boolean;
   /** From the official list of its multiplayer. It runs no node, so nobody signs in. */
   is_outside: boolean;
+  /** It lets in only who knows a password, for which nobody asks here. */
+  is_locked: boolean;
   /** Codes such as `en`, the main one first. */
   languages: string[];
   mode: string | null;

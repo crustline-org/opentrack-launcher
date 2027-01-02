@@ -34,6 +34,9 @@ const NOW = Date.now();
 const id = (index: number, end: string) =>
   `${index.toString(16).padStart(4, "0")}${(index * 7919).toString(16).padStart(4, "0")}`.padEnd(64, end);
 
+/** Ends the number of a square picture. */
+const LOGO = "b";
+
 /** A project, or a server on its own if it has one place for each of its players. */
 interface Invented {
   name: string;
@@ -101,6 +104,7 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
       project,
       hubs: 3,
       is_outside: false,
+      is_locked: false,
       is_saved: index % 3 === 0 && place === 0,
       played: null,
       ban: null,
@@ -117,13 +121,15 @@ const SERVERS: Server[] = INVENTED.flatMap((invented, index) => {
 const OUTSIDE: Server[] = (
   [
     ["Порт Юг RP", "app.fastermp", 113, 1000],
-    ["Ocean Mile", "app.vimp", 98, 255],
+    ["Ocean Mile", "app.vimp", 98, 255, "locked"],
     ["Bairro Alto RP", "app.fastermp", 61, 512],
     ["Night Shift", "app.fastermp", 47, 100],
     ["Гонки у моста", "app.vimp", 20, 64],
     ["Capture Point", "app.vimp", 16, 16],
+    ["Quiet Bay", "app.fastermp", 0, 64],
+    ["Пустошь", "app.vimp", 0, 32],
   ] as const
-).map(([name, game, players, max_players], index) => ({
+).map(([name, game, players, max_players, locked], index) => ({
   id: id(index, "e"),
   name,
   game,
@@ -134,10 +140,12 @@ const OUTSIDE: Server[] = (
   hubs: 0,
   is_saved: false,
   is_outside: true,
+  is_locked: locked !== undefined,
   languages: [],
   mode: null,
   summary: null,
-  picture: null,
+  // Only one of the lists has them.
+  picture: game === "app.fastermp" ? id(index, LOGO) : null,
   is_favourite: false,
   played: null,
   ban: null,
@@ -249,7 +257,11 @@ export function demo(options: URLSearchParams): Engine {
       if (found) found.is_favourite = isFavourite;
     },
     picture: async (hash) => {
-      const drawn = art(hash, 320, 120);
+      const width = hash.endsWith(LOGO) ? 128 : 320;
+      const height = hash.endsWith(LOGO) ? 128 : 120;
+      const drawn = art(hash, width, height);
+      drawn.setAttribute("width", `${width}`);
+      drawn.setAttribute("height", `${height}`);
       drawn.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       return after(`data:image/svg+xml,${encodeURIComponent(drawn.outerHTML)}`);
     },

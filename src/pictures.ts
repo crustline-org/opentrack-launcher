@@ -26,7 +26,11 @@ export class Pictures {
     const place = el("span", { class: "picture", "aria-hidden": "true" }, initials(name));
     if (picture !== null) {
       void this.load(picture).then((address) => {
-        if (address !== null) place.replaceChildren(el("img", { src: address, alt: "", draggable: "false" }));
+        if (address === null) return;
+        const image = el("img", { src: address, alt: "", draggable: "false" });
+        // Cut to a banner, a logo cannot be read.
+        image.onload = () => image.classList.toggle("logo", image.naturalWidth < image.naturalHeight * 1.2);
+        place.replaceChildren(image);
       });
     }
     return place;

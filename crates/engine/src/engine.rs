@@ -228,7 +228,7 @@ impl Engine {
                     kept: data.join(APPROVED),
                 };
                 let hubs = brand.hubs.iter();
-                let hubs = hubs.map(|hub| ask_hub(hub, network, "approved"));
+                let hubs = hubs.map(|hub| ask_hub(hub, network, "approved", &[]));
                 let approval = Approval::new(source)?.with_others(hubs.collect());
                 Some(Mutex::new(approval))
             }
@@ -239,7 +239,8 @@ impl Engine {
                 // Nothing else vouches for what they say.
                 let hubs = brand.hubs.iter();
                 let hubs = hubs.filter(|hub| hub.id().is_some() || !hub.is_encrypted());
-                hubs.map(|hub| ask_hub(hub, network, "outside")).collect()
+                hubs.map(|hub| ask_hub(hub, network, outside::PATH, outside::QUESTION))
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -1175,12 +1176,17 @@ impl Engine {
     }
 }
 
-/// For the list of approved servers, which a Hub may carry.
-fn ask_hub(hub: &HubAddress, network: Network, file: &'static str) -> Ask {
+/// For a file that a Hub may have.
+fn ask_hub(
+    hub: &HubAddress,
+    network: Network,
+    file: &'static str,
+    question: &'static [(&'static str, &'static str)],
+) -> Ask {
     let hub = Arc::new(HubConnector::new(hub.clone(), network));
     Arc::new(move || {
         let hub = hub.clone();
-        Box::pin(async move { hub.get(file, &[]).await.ok()? })
+        Box::pin(async move { hub.get(file, question).await.ok()? })
     })
 }
 

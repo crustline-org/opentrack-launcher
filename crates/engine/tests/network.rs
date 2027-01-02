@@ -449,7 +449,7 @@ async fn hub_with_files(file: String, outside: String) -> String {
             let asks = |path: &[u8]| request[..length].starts_with(path);
             let (status, file) = if asks(b"GET /crustline/v1/approved ") {
                 ("200 OK", file.as_str())
-            } else if asks(b"GET /crustline/v1/outside ") && !outside.is_empty() {
+            } else if asks(b"GET /crustline/v1/outside?all=1 ") && !outside.is_empty() {
                 ("200 OK", outside.as_str())
             } else {
                 ("404 Not Found", "")
@@ -491,7 +491,7 @@ async fn servers_without_a_node_need_the_list_and_the_brand() {
     // The SHA-256 of what they are, see `opentrack_approved::outside`.
     let id = "217d8618e4efa7c81b3e393ca7915e8e0c15a45a6e800b2aef7979a55d71b95c";
     let outside = json!({ "servers": [
-        { "game": GAME, "address": "192.0.2.1:30120", "name": "Harbor", "players": 3, "max_players": 9 },
+        { "game": GAME, "address": "192.0.2.1:30120", "name": "Harbor", "players": 0, "max_players": 9, "locked": true, "picture": "ab".repeat(32) },
         { "game": "another", "address": "192.0.2.2:1", "name": "Other", "players": 3, "max_players": 9 },
     ]});
     let show = async |refused: &[&str], is_wanted: bool| {
@@ -521,7 +521,9 @@ async fn servers_without_a_node_need_the_list_and_the_brand() {
         panic!("{servers:?}")
     };
     assert_eq!((server.id.as_str(), server.name.as_str()), (id, "Harbor"));
-    assert_eq!((server.is_outside, server.players), (true, Some(3)));
+    assert_eq!((server.is_outside, server.players), (true, Some(0)));
+    assert!(server.is_locked);
+    assert_eq!(server.picture, Some("ab".repeat(32)));
     assert!(show(&[id], true).await.is_empty());
     assert!(show(&[], false).await.is_empty());
 }

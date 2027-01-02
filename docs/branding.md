@@ -277,7 +277,7 @@ With `"scheme": "example"`, the installer tells the system that links such as `e
 
 ## Servers without a node
 
-Most servers of a multiplayer run no node yet. With `outside`, the launcher shows them in a section of their own, below the others and without pictures. The Hubs in `hubs` [take them from the official lists](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-hub/README.md#servers-without-a-node) of the multiplayers. Only Hubs with a HubID are asked, because this list is not signed.
+Most servers of a multiplayer run no node yet. With `outside`, the launcher shows them in a section of their own, below the others. Names and pictures come from there too, so nobody has reviewed them. Servers that need a password are shown, but cannot be joined from here. The Hubs in `hubs` [take them from the official lists](https://github.com/crustline-org/crustline-core/blob/main/crates/crustline-hub/README.md#servers-without-a-node) of the multiplayers. Only Hubs with a HubID are asked, because this list is not signed.
 
 Players enter such a server in the ordinary way of its multiplayer: nobody signs in, and bans of Crustline do not count. The launcher says so. `owners` is the page that the button *This is my server* opens.
 
